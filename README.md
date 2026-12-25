@@ -7,12 +7,15 @@ worktree of its own. Landing the card merges the work and removes the worktree.
 
 ## Use
 
-1. Make a project in Coding, for a folder with a git repository.
-2. Open **Kanbanestrator** (Home's tile, or Switch app) and press **Add a board**. The board takes the project's folder.
+1. Open **Kanbanestrator** (Home's tile, or Switch app).
+2. Press **Add a board** and pick a project, or **New project…** to make one for a folder with a git repository. The board
+   works on the project's folder.
 3. Write what should be done and press Enter. The first line is the title. Paste screenshots into the same field.
    ⌘ Enter starts the card right away.
 4. **To do** collects what needs you: questions, reviews, stuck cards and your own cards. **Land** merges a card into the
    base branch. **Request changes** sends it back to its agent.
+
+**Inbox** has every request in Pi that waits for you, of cards or not, and answers them in place.
 
 `c` jumps to the new-card field, the arrow keys move between cards, Enter opens one, Escape closes it.
 

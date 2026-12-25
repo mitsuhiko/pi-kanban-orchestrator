@@ -418,7 +418,7 @@ function ready() {
 				Review,
 				{
 					input: { board: id, card: which, number: now.number, title: now.title, summary },
-					why: `#${now.number} ${now.title}`.slice(0, 400),
+					why: "The agent offers its work for review.",
 				},
 				context,
 			);

@@ -1,6 +1,5 @@
 // Every board the reader may see, found by walking the places below one: each place's own board and the places in it.
-// The walk stays mounted for the app's life, so To do and the counts are right on every screen. A place without a board
-// that may have one is offered it.
+// The walk stays mounted for the app's life, so To do and the counts are right on every screen.
 
 import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
@@ -15,36 +14,28 @@ export type Found = {
 	readonly name: string;
 	readonly held: BoardHeld;
 };
-export type PlaceFound = { readonly workspace: WorkspaceId; readonly place: string };
-
 export type Boards = {
 	readonly boards: readonly Found[];
-	/** Places without a board where the reader may make one. */
-	readonly places: readonly PlaceFound[];
 };
 
 type Told = {
 	readonly board: (thing: ThingId, found: Found | undefined) => void;
-	readonly place: (workspace: WorkspaceId, found: PlaceFound | undefined) => void;
 };
 
 /** The boards found so far, and the walk that finds them: render it once. */
 export function useBoards(root: WorkspaceId) {
 	const [boards, setBoards] = useState<ReadonlyMap<ThingId, Found>>(new Map());
-	const [places, setPlaces] = useState<ReadonlyMap<WorkspaceId, PlaceFound>>(new Map());
 	const told = useMemo<Told>(
 		() => ({
 			board: (thing, found) => setBoards((all) => changed(all, thing, found)),
-			place: (workspace, found) => setPlaces((all) => changed(all, workspace, found)),
 		}),
 		[],
 	);
-	const all = useMemo<Boards>(() => {
-		const byPlace = <F extends PlaceFound>(found: Iterable<F>) =>
-			[...found].sort((a, b) => a.place.localeCompare(b.place));
-		return { boards: byPlace(boards.values()), places: byPlace(places.values()) };
-	}, [boards, places]);
-	return { all, walk: <Level root={root} told={told} top workspace={root} /> };
+	const all = useMemo<Boards>(
+		() => ({ boards: [...boards.values()].sort((a, b) => a.place.localeCompare(b.place)) }),
+		[boards],
+	);
+	return { all, walk: <Level root={root} told={told} workspace={root} /> };
 }
 
 function changed<K, V>(all: ReadonlyMap<K, V>, key: K, value: V | undefined): ReadonlyMap<K, V> {
@@ -57,28 +48,12 @@ function changed<K, V>(all: ReadonlyMap<K, V>, key: K, value: V | undefined): Re
 
 const LEVEL = ["info", "children"] as const;
 
-function Level({
-	workspace,
-	root,
-	told,
-	top,
-}: {
-	workspace: WorkspaceId;
-	root: WorkspaceId;
-	told: Told;
-	top?: boolean;
-}) {
+function Level({ workspace, root, told }: { workspace: WorkspaceId; root: WorkspaceId; told: Told }) {
 	const hold = useWorkspace(workspace, LEVEL);
 	const things = useThings(workspace, { kind: BoardKind, from: "here" });
 	const info = hold.kind === "ready" ? hold.held.data.info : undefined;
 	const place = info?.name ?? "";
 	const rows = things.kind === "ready" ? things.rows.filter((row) => row.letIn && row.available) : undefined;
-	const makes = hold.kind === "ready" && hold.held.can.make !== undefined && top !== true;
-	const free = rows !== undefined && rows.length === 0 && makes;
-	useEffect(() => {
-		told.place(workspace, free ? { workspace, place } : undefined);
-		return () => told.place(workspace, undefined);
-	}, [told, workspace, free, place]);
 	if (hold.kind !== "ready") return null;
 	return (
 		<>

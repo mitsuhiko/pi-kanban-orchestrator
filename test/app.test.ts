@@ -157,14 +157,18 @@ const SEED: NewCard[] = [
 
 it(
 	"adds a board to a project, takes a card with a picture, and shows it all on a board",
-	{ timeout: 120_000 },
+	{ timeout: 40_000 },
 	async () => {
 		const { browser } = page;
 		await page.open(`/?${APP}`);
 		await browser.wait(has("Nothing needs you."));
 		await shot("empty-home");
+		// An existing project is picked by name.
+		const row = (title: string) => `[data-command-menu] [data-command-row=${JSON.stringify(title)}]`;
 		await press("Add a board");
-		await press("Webshop");
+		await browser.settled(row("Webshop"));
+		await shot("add-board");
+		await browser.click(row("Webshop"));
 		await browser.wait('document.querySelector("[data-capture] textarea") !== null');
 		await shot("empty-board");
 		// The board found the project's folder by itself.
@@ -191,7 +195,7 @@ it(
 	},
 );
 
-it("works through To do: reviews with pictures, lands, answers, and drags", { timeout: 180_000 }, async () => {
+it("works through To do: reviews with pictures, lands, answers, and drags", { timeout: 40_000 }, async () => {
 	const { browser } = page;
 	await makeBoard();
 	await create(SEED);
@@ -260,7 +264,7 @@ it("works through To do: reviews with pictures, lands, answers, and drags", { ti
 	await shot("overview");
 });
 
-it("fits a phone", { timeout: 120_000 }, async () => {
+it("fits a phone", { timeout: 40_000 }, async () => {
 	const { browser } = page;
 	await makeBoard();
 	await create(SEED);
@@ -288,4 +292,59 @@ it("fits a phone", { timeout: 120_000 }, async () => {
 	await browser.click('[aria-label="Show boards"]');
 	await browser.wait(has("All boards"));
 	await shot("phone-rail");
+});
+
+it("makes a project with its board, and answers the Inbox, without leaving the app", { timeout: 40_000 }, async () => {
+	const { browser } = page;
+	const row = (title: string) => `[data-command-menu] [data-command-row=${JSON.stringify(title)}]`;
+	await page.open(`/?${APP}`);
+	await browser.wait(has("Nothing needs you."));
+	await press("Add a board");
+	await browser.settled(row("New project…"));
+	await browser.click(row("New project…"));
+	const picker = "[data-coding-folder] [data-sessions-location]";
+	await browser.wait(`document.querySelector(${JSON.stringify(picker)}) !== null`);
+	await shot("new-project");
+	await browser.click(picker);
+	await browser.settled(row("Home"));
+	await browser.click(row("Home"));
+	await browser.wait('document.querySelector("[data-command-menu]") === null');
+	await browser.wait('document.querySelector("[data-things-make-go]:not([disabled])") !== null');
+	await browser.click("[data-things-make-go]");
+	await browser.wait('document.querySelector("[data-capture] textarea") !== null');
+	assert.ok(await browser.evaluate<boolean>('document.querySelector("[data-kanban-app]") !== null'));
+	await shot("project-made");
+
+	await makeBoard();
+	await create(SEED.slice(0, 2));
+	await waitCards(
+		(cards) =>
+			cards.some((card) => card.asking) && cards.some((card) => card.stage === "review" && card.run === "idle"),
+		"the agents",
+	);
+	await browser.wait(`document.querySelector('a[href*="~inbox"]') !== null`);
+	await browser.click('a[href*="~inbox"]');
+	await browser.wait('document.querySelectorAll("[data-kanban-inbox] [data-request]").length === 2');
+	assert.ok(
+		await browser.evaluate<boolean>('document.querySelector("[data-kanban-app]") !== null'),
+		"still in the app",
+	);
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-request]")].find((b) => b.innerText.includes("old exports")).click()',
+	);
+	await browser.wait(
+		'document.querySelector("[data-inbox-request] input[type=radio], [data-inbox-request] [role=radio]") !== null',
+	);
+	await shot("inbox");
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-request]")].find((b) => b.innerText.includes("Fix double")).click()',
+	);
+	await browser.wait('document.querySelector("[data-inbox-request]")?.innerText.includes("Request changes")');
+	await shot("inbox-review");
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-inbox-request] button")].find((b) => b.innerText.trim() === "Land").click()',
+	);
+	await waitCards((cards) => cards.some((card) => card.landed !== null && card.job === null), "the landing");
+	await press("Closed");
+	await browser.wait('document.querySelector("[data-kanban-inbox] [data-request]")?.innerText.includes("Answered")');
 });

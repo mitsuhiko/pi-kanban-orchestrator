@@ -3,8 +3,7 @@
 // sidebar stays mounted: collapsed behind a button on a phone.
 
 import { Button } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, RequestInbox, sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import { PI_WORKSPACE, type RequestId, sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
@@ -20,9 +19,7 @@ import {
 	type RouteShape,
 	TaskAltIcon,
 	useAction,
-	useHeld,
 	useLinks,
-	useMakeIn,
 	useMe,
 	useNarrowViewport,
 	useSelection,
@@ -35,6 +32,7 @@ import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AddBoardContext, useAddBoard, useAdding } from "./add-board.tsx";
 import styles from "./board.module.css";
 import { type BoardHeld, useBoard } from "./board-hold.ts";
 import { BoardScreen } from "./board-view.tsx";
@@ -44,6 +42,7 @@ import { CardPanel } from "./card-panel.tsx";
 import { ago, shownOf, useT } from "./card-state.ts";
 import { inColumn, markOf, todoOf } from "./cards.ts";
 import { BoardApp, BoardKind, type Card, type CardId, CardSessions, STAGES } from "./contract.ts";
+import { InboxScreen, useInboxCount } from "./inbox-view.tsx";
 import { BoardSettings } from "./settings-view.tsx";
 
 /** What the app shows at its address: the focus's main screen (with a card open), its settings, or the overview. */
@@ -51,7 +50,8 @@ export type AppRoute =
 	| { readonly kind: "main" }
 	| { readonly kind: "card"; readonly card: CardId }
 	| { readonly kind: "settings" }
-	| { readonly kind: "all" };
+	| { readonly kind: "all" }
+	| { readonly kind: "inbox"; readonly request?: RequestId };
 
 const MAIN: AppRoute = { kind: "main" };
 
@@ -62,6 +62,11 @@ export const appRoute: RouteShape<AppRoute> = {
 			return { value: { kind: "card", card: second }, inner: [] };
 		if (first === "~settings" && segments.length === 1) return { value: { kind: "settings" }, inner: [] };
 		if (first === "~all" && segments.length === 1) return { value: { kind: "all" }, inner: [] };
+		if (first === "~inbox" && segments.length <= 2)
+			return {
+				value: second === undefined ? { kind: "inbox" } : { kind: "inbox", request: second as RequestId },
+				inner: [],
+			};
 		return first?.startsWith("~") ? undefined : { value: MAIN, inner: segments };
 	},
 	format: (value) => {
@@ -74,6 +79,8 @@ export const appRoute: RouteShape<AppRoute> = {
 				return ["~settings"];
 			case "all":
 				return ["~all"];
+			case "inbox":
+				return value.request === undefined ? ["~inbox"] : ["~inbox", value.request];
 		}
 	},
 };
@@ -83,6 +90,7 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 	const narrow = useNarrowViewport();
 	const sheet = useSheet();
 	const { all, walk } = useBoards(root ?? PI_WORKSPACE);
+	const { adding, parts } = useAddBoard(root ?? PI_WORKSPACE, all);
 	const shown = `${JSON.stringify(focus)}${route.value.kind}`;
 	const drawer = narrow && sheet.isOpen("rail");
 	const { close } = sheet;
@@ -101,56 +109,70 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 		/>
 	);
 	return (
-		<div className={styles.app} data-kanban-app="">
-			{walk}
-			{narrow ? (
-				<TitleBarItem id="mitsuhiko.kanbanestrator.rail">
-					<button
-						aria-expanded={drawer}
-						aria-label={t("openRail")}
-						className={styles.iconButton}
-						onClick={() => sheet.open("rail")}
-						type="button"
-					>
-						<MenuIcon />
-					</button>
-				</TitleBarItem>
-			) : null}
-			{narrow ? (
-				drawer ? (
-					<div className={styles.drawer}>
-						{rail}
-						<button aria-label={t("close")} className={styles.scrim} onClick={close} type="button" />
-					</div>
-				) : null
-			) : (
-				rail
-			)}
-			<main className={styles.main}>
-				{focus === null ? (
-					route.value.kind === "all" ? (
-						<Overview all={all} />
-					) : (
-						<Todo all={all} route={route} />
-					)
-				) : focus.kind === "thing" ? (
-					<AtThing all={all} path={path} route={route} thing={focus.thing} workspace={focus.workspace} />
-				) : focus.kind === "workspace" ? (
-					path.at(-1)?.kind === SessionWorkspace.name ? (
-						<SessionFrame key={focus.workspace} session={sessionOf(focus.workspace)} />
-					) : (
-						<AtPlace
-							key={focus.workspace}
-							name={path.at(-1)?.name ?? ""}
-							route={route}
-							workspace={focus.workspace}
-						/>
-					)
+		<AddBoardContext.Provider value={adding}>
+			<div className={styles.app} data-kanban-app="">
+				{walk}
+				{parts}
+				{narrow ? (
+					<TitleBarItem id="mitsuhiko.kanbanestrator.rail">
+						<button
+							aria-expanded={drawer}
+							aria-label={t("openRail")}
+							className={styles.iconButton}
+							onClick={() => sheet.open("rail")}
+							type="button"
+						>
+							<MenuIcon />
+						</button>
+					</TitleBarItem>
+				) : null}
+				{narrow ? (
+					drawer ? (
+						<div className={styles.drawer}>
+							{rail}
+							<button aria-label={t("close")} className={styles.scrim} onClick={close} type="button" />
+						</div>
+					) : null
 				) : (
-					<AppCannotShow app={BoardApp} target={focus} />
+					rail
 				)}
-			</main>
-		</div>
+				<main className={styles.main}>
+					{focus === null ? (
+						route.value.kind === "all" ? (
+							<Overview all={all} />
+						) : route.value.kind === "inbox" ? (
+							<InboxScreen
+								all={all}
+								onPick={(request) => {
+									const to: AppRoute = request === undefined ? { kind: "inbox" } : { kind: "inbox", request };
+									// From one request to the next, Back leaves the open one once.
+									if (route.value.kind === "inbox" && route.value.request !== undefined) route.replace(to);
+									else route.go(to);
+								}}
+								request={route.value.request}
+							/>
+						) : (
+							<Todo all={all} route={route} />
+						)
+					) : focus.kind === "thing" ? (
+						<AtThing all={all} path={path} route={route} thing={focus.thing} workspace={focus.workspace} />
+					) : focus.kind === "workspace" ? (
+						path.at(-1)?.kind === SessionWorkspace.name ? (
+							<SessionFrame key={focus.workspace} session={sessionOf(focus.workspace)} />
+						) : (
+							<AtPlace
+								key={focus.workspace}
+								name={path.at(-1)?.name ?? ""}
+								route={route}
+								workspace={focus.workspace}
+							/>
+						)
+					) : (
+						<AppCannotShow app={BoardApp} target={focus} />
+					)}
+				</main>
+			</div>
+		</AddBoardContext.Provider>
 	);
 }
 
@@ -181,7 +203,7 @@ function Rail({
 	return (
 		<nav aria-label={t("rail")} className={styles.rail}>
 			<a
-				aria-current={home !== undefined && home !== "all" ? "page" : undefined}
+				aria-current={home === "main" || home === "card" ? "page" : undefined}
 				className={styles.railRow}
 				href={homePath([], BoardApp)}
 			>
@@ -189,7 +211,7 @@ function Rail({
 				<span className={styles.grow}>{t("todo")}</span>
 				{todo === 0 ? null : <span className={styles.count}>{todo}</span>}
 			</a>
-			<Inbox />
+			<InboxRow here={home === "inbox"} />
 			<a
 				aria-current={home === "all" ? "page" : undefined}
 				className={styles.railRow}
@@ -224,7 +246,7 @@ function Rail({
 					</a>
 				);
 			})}
-			<AddBoard all={all} />
+			<AddBoardRow />
 			<details
 				className={styles.railSessions}
 				onToggle={(event) => setSessions(event.currentTarget.open)}
@@ -237,33 +259,12 @@ function Rail({
 	);
 }
 
-/** Pi's Inbox: requests of every session, not only of cards. Coding shows it. */
-function Inbox() {
+/** Pi's Inbox: requests of every session, not only of cards. */
+function InboxRow({ here }: { here: boolean }) {
 	const t = useT();
-	const hold = useHeld(RequestInbox, {}, ["revision"]);
-	const held = hold.kind === "ready" ? hold.held : undefined;
-	const revision = held?.data.revision;
-	const [count, setCount] = useState(0);
-	const action = useAction(held);
-	const run = useRef(action.overlap);
-	run.current = action.overlap;
-	const plain = held?.plain;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new revision says to count again.
-	useEffect(() => {
-		if (plain === undefined) return;
-		let current = true;
-		void run
-			.current((ctx) => plain.count({}, ctx))
-			.then((result) => {
-				if (current && result.kind === "done") setCount(result.value);
-			});
-		return () => {
-			current = false;
-		};
-		// Counted again at each revision.
-	}, [plain, revision]);
+	const count = useInboxCount();
 	return (
-		<a className={styles.railRow} href={homePath(["~inbox"], CodingApp)}>
+		<a aria-current={here ? "page" : undefined} className={styles.railRow} href={homePath(["~inbox"], BoardApp)}>
 			<InboxIcon />
 			<span className={styles.grow}>{t("inbox")}</span>
 			{count === 0 ? null : <span className={styles.count}>{count}</span>}
@@ -271,69 +272,25 @@ function Inbox() {
 	);
 }
 
-function AddBoard({ all }: { all: Boards }) {
+function AddBoardRow() {
 	const t = useT();
-	const [open, setOpen] = useState(false);
-	if (all.places.length === 0)
-		return all.boards.length === 0 ? <p className={styles.quiet}>{t("noBoardsMore")}</p> : null;
+	const adding = useAdding();
 	return (
-		<>
-			<button aria-expanded={open} className={styles.railRow} onClick={() => setOpen(!open)} type="button">
-				<AddIcon />
-				<span className={styles.grow}>{t("addBoard")}</span>
-			</button>
-			{open
-				? all.places.map((place) => (
-						<MakeBoard key={place.workspace} label={place.place} name={place.place} workspace={place.workspace} />
-					))
-				: null}
-		</>
+		<button className={styles.railRow} disabled={adding.pending} onClick={adding.ask} type="button">
+			<AddIcon />
+			<span className={styles.grow}>{t("addBoard")}</span>
+		</button>
 	);
 }
 
-/** Makes a place's board for the folder its sessions start in, and opens it. */
-function MakeBoard({
-	workspace,
-	name,
-	label,
-	primary,
-}: {
-	workspace: WorkspaceId;
-	name: string;
-	label: string;
-	primary?: boolean;
-}) {
+/** The empty screens' way on. */
+function AddBoardButton() {
 	const t = useT();
-	const make = useMakeIn();
-	const links = useLinks();
-	const action = useAction(undefined);
-	const press = () =>
-		void action
-			.run((ctx) => make(workspace, BoardKind, { name: t("view"), input: {} }, ctx))
-			.then((result) => {
-				if (result.kind === "done")
-					links.open({ kind: "thing", workspace, thing: result.value.thing }, { kind: "piece", piece: [] });
-			});
+	const adding = useAdding();
 	return (
-		<>
-			{primary ? (
-				<Button disabled={action.pending} hierarchy="primary" onClick={press}>
-					{label}
-				</Button>
-			) : (
-				<button
-					aria-label={t("addBoardTo", name)}
-					className={styles.railRow}
-					data-nested=""
-					disabled={action.pending}
-					onClick={press}
-					type="button"
-				>
-					{label}
-				</button>
-			)}
-			<ErrorLine text={action.error} />
-		</>
+		<Button disabled={adding.pending} hierarchy="primary" onClick={adding.ask}>
+			{t("addBoard")}
+		</Button>
 	);
 }
 
@@ -421,6 +378,7 @@ function Todo({ all, route }: { all: Boards; route: AppProps<AppRoute>["route"] 
 				<TaskAltIcon />
 				<h1>{t("todoEmpty")}</h1>
 				<p className={styles.quiet}>{t(all.boards.length === 0 ? "noBoardsMore" : "todoEmptyMore")}</p>
+				{all.boards.length === 0 ? <AddBoardButton /> : null}
 			</div>
 		);
 	return (
@@ -493,6 +451,7 @@ function Overview({ all }: { all: Boards }) {
 				<ViewColumn2Icon />
 				<h1>{t("noBoards")}</h1>
 				<p className={styles.quiet}>{t("noBoardsMore")}</p>
+				<AddBoardButton />
 			</div>
 		);
 	const live = (board: Found): Card[] => {
@@ -566,6 +525,7 @@ function AtPlace({
 	route: AppProps<AppRoute>["route"];
 }) {
 	const t = useT();
+	const adding = useAdding();
 	const things = useThings(workspace, { kind: BoardKind, from: "here" });
 	const hold = useWorkspace(workspace, ["info"]);
 	if (things.kind === "loading" || hold.kind === "loading") return null;
@@ -578,7 +538,9 @@ function AtPlace({
 			<ViewColumn2Icon />
 			<h1>{t("noBoardHere", place)}</h1>
 			{hold.held.can.make === undefined ? null : (
-				<MakeBoard label={t("addBoard")} name={place} primary workspace={workspace} />
+				<Button disabled={adding.pending} hierarchy="primary" onClick={() => adding.make(workspace)}>
+					{t("addBoard")}
+				</Button>
 			)}
 		</div>
 	);
