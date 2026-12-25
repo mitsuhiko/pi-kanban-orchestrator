@@ -6,12 +6,14 @@
 	"files": [
 		"*.ts",
 		"*.tsx",
-		"*.css",
+		"server",
+		"shared",
+		"viewer",
+		"web",
+		"worker",
+		"docs/GUIDE.md",
 		"plugin.json",
 		"README.md",
-		"GUIDE.md",
-		"THIRD_PARTY.md",
-		"viewer/*.js",
 		"CHANGELOG.md"
 	],
 	"exports": {
@@ -36,6 +38,6 @@
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings .",
 		"test": "node --conditions=source --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=180000 --test-concurrency=1 --test-force-exit \"test/*.test.ts\"",
-		"viewer": "node scripts/build-viewer.mjs"
+		"viewer": "node viewer/build.mjs"
 	}
 }

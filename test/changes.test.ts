@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { filesBetween, textsOf, worktreeRange } from "../changes.ts";
 import type { Note } from "../contract.ts";
-import type { Run } from "../git.ts";
-import { placeOf, withNotes } from "../notes.ts";
-import { buildViewer } from "../scripts/build-viewer.mjs";
-import { VIEWER_VERSION } from "../viewer-version.ts";
+import { filesBetween, textsOf, worktreeRange } from "../server/diff.ts";
+import type { Run } from "../server/git.ts";
+import { placeOf, withNotes } from "../shared/notes.ts";
+import { buildViewer } from "../viewer/build.mjs";
+import { VIEWER_VERSION } from "../viewer/version.ts";
 
 let folder: string;
 const sh = (command: string) => execFileSync("sh", ["-c", command], { cwd: folder, encoding: "utf8" }).trim();
@@ -86,7 +86,7 @@ it("finds a comment's lines where they went, or says they are gone", () => {
 });
 
 it("ships the viewer as its source builds it", async () => {
-	const folder = fileURLToPath(new URL("../viewer/", import.meta.url));
+	const folder = fileURLToPath(new URL("../viewer/dist/", import.meta.url));
 	const built = await buildViewer();
 	assert.deepEqual(readdirSync(folder).sort(), built.map((file) => file.name).sort(), "run `npm run viewer`");
 	for (const { name, contents } of built)

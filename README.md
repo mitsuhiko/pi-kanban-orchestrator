@@ -14,4 +14,4 @@ Run a project from its Kanban board in Pi Roam, people and agents together.
 - Paste screenshots into cards and comments
 - Queue as much as you like; three agents work at once by default
 
-[Guide](GUIDE.md) · [Design](DESIGN.md) · [Changes](CHANGELOG.md)
+[Guide](docs/GUIDE.md) · [Design](docs/DESIGN.md) · [Changes](CHANGELOG.md)

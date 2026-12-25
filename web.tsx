@@ -18,14 +18,16 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { useLayoutEffect, useState } from "react";
-import { type AppRoute, appRoute, Board, BoardsApp } from "./app.tsx";
-import styles from "./board.module.css";
-import { BOARD_READ } from "./board-hold.ts";
-import { useT } from "./card-state.ts";
 import { BoardApp, BoardKind, BoardView, Review } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { boardPlugin } from "./plugin.ts";
-import { BoardMake, BoardSettings } from "./settings-view.tsx";
+import { BoardsApp } from "./web/app/app.tsx";
+import { Board } from "./web/app/board-page.tsx";
+import { type AppRoute, appRoute } from "./web/app/route.ts";
+import { BoardMake, BoardSettings } from "./web/board/settings.tsx";
+import styles from "./web/board.module.css";
+import { BOARD_READ } from "./web/board-hold.ts";
+import { useT } from "./web/card-state.ts";
 
 export default defineFacet((_host, self) => {
 	appView(self, {

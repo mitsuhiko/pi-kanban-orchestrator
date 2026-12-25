@@ -22,7 +22,7 @@ import {
 	slug,
 	workState,
 	worktreePath,
-} from "../git.ts";
+} from "../server/git.ts";
 
 const ENV = {
 	...process.env,
