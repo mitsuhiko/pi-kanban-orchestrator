@@ -526,6 +526,6 @@ and move the files in.
 **Open** (we go with the proposal unless you object)
 
 1. **Name.** `mitsuhiko.kanban` is taken by the demo, and a plugin's name is part of its stored data, so changing it later
-   means losing or migrating boards. Proposal: `mitsuhiko.orchestrator`, shown as "Orchestrator".
+   means losing or migrating boards. Proposal: `mitsuhiko.kanbanestrator`, shown as "Kanbanestrator".
 2. **To do is only computed.** A personal todo is a card with you as its worker.
 3. **Attachments** up to 100 MB each, kept as long as the card exists, archived or not.
