@@ -1,0 +1,291 @@
+// The app in a real browser on a real Pi with real sessions: every flow a person has, as they do it. Screenshots go to
+// `PI_ROAM_SHOTS` (`/tmp/pi-roam-shots`): look at them after a change of the looks.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type PiRoamPrincipal,
+	ThingsList,
+	until,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	DESKTOP,
+	ids,
+	type OpenedPage,
+	openPage,
+	owner,
+	PHONE,
+	SHOTS,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { type BoardId, BoardKind, type Card, type NewCard } from "../contract.ts";
+import { NS, turnOn } from "./script.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const APP = "app=mitsuhiko.kanbanestrator.app";
+
+let page: OpenedPage;
+let folder: string;
+let pi: WorkspaceId;
+let project: WorkspaceId;
+let board: BoardId;
+type Root = Ctx<PiRoamPrincipal>;
+
+const sh = (command: string) => execFileSync("sh", ["-c", command], { cwd: folder, encoding: "utf8" }).trim();
+const shot = (name: string) => page.browser.screenshot(join(SHOTS, `kanban-${name}.png`));
+
+/** What each card's agent does, by its title; its second turn ends. */
+const WORK = `
+if (mine.title.startsWith("Dark")) {
+  await ${NS}progress({ board, card: mine.id, text: "Trying the new palette on the settings page" });
+  await tools.bash({ command: "sleep 100" });
+} else if (mine.title.startsWith("Fix")) {
+  await tools.bash({ command: "echo fixed > login.txt && git add . && git commit -qm fix" });
+  await ${NS}ready({ board, card: mine.id, summary: "The button now shows a spinner and can't be pressed twice.\\n\\n- Added a **pending** state to the login form\\n- Tested by hand and with a new test", screenshots: ["${ROOT.replace(/\\/g, "/")}test/shot.png"] });
+} else if (mine.title.startsWith("Which")) {
+  await tools.pi__things__workspace__ask({ question: "Should old exports keep working?", choices: ["Yes", "No"] });
+}
+return 1;`;
+
+beforeEach(async () => {
+	folder = await realpath(await mkdtemp(join(tmpdir(), "kanbanestrator-app-")));
+	sh(
+		"git init -q -b main && git config user.name T && git config user.email t@example.com && echo one > a && git add . && git commit -qm first",
+	);
+	page = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
+	await page.server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		pi = await things.pi({}, ctx);
+		const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
+		const by = { kind: "person", person: page.as.person } as const;
+		const input = { folder: ids.folder(folder), machine };
+		project = (await makeWorkspace(things, Project, { workspace: pi, name: "Webshop", input, by }, ctx)).workspace;
+	}, context);
+});
+afterEach(async () => {
+	await page?.close(context);
+	await rm(folder, { recursive: true, force: true });
+});
+
+async function asOwner<T>(fn: (ctx: Root) => Promise<T>): Promise<T> {
+	return (await page.server.client(page.as, context)).root(fn, context);
+}
+
+async function makeBoard(): Promise<void> {
+	await page.server.host.root(async (ctx) => {
+		const by = { kind: "person", person: page.as.person } as const;
+		const made = await makeThing(
+			await ctx.get(Things, {}),
+			BoardKind,
+			{ workspace: project, name: "Board", input: {}, by },
+			ctx,
+		);
+		board = made.thing as BoardId;
+	}, context);
+	await asOwner(async (ctx) => {
+		const provider = await testModelProvider(
+			page.server,
+			{ workspace: project, by: page.as, script: [turnOn(board, WORK), "Done for now."] },
+			ctx,
+		);
+		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+		const list = await ctx.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "here" });
+		const [row] = (await until(list.list, (now) => now.rows.length > 0, within("the defaults", ctx))).rows;
+		const defaults = await ctx.get(SessionDefaultsKind.contract, {
+			workspace: project,
+			thing: idOf(SessionDefaultsKind, row!)!,
+		});
+		await withTicks(defaults, "edit")!.setFields({ model }, ctx);
+	});
+}
+
+async function create(cards: NewCard[]): Promise<void> {
+	await asOwner(async (ctx) => {
+		const ref = await ctx.get(BoardKind.contract, { workspace: project, thing: board });
+		await withTicks(ref, "write")!.create({ cards }, ctx);
+	});
+}
+
+async function waitCards(test: (cards: readonly Card[]) => boolean, what: string): Promise<void> {
+	await asOwner(async (ctx) => {
+		const ref = await ctx.get(BoardKind.contract, { workspace: project, thing: board });
+		await until(withTicks(ref, "read")!.cards, test, within(what, ctx));
+	});
+}
+
+const boardAddress = (rest = "") => `/w/${pi}/${project}/t/${board}${rest}?${APP}`;
+const has = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`;
+const button = (text: string) =>
+	`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === ${JSON.stringify(text)} && !b.disabled)`;
+const press = async (text: string) => {
+	await page.browser.wait(`${button(text)} !== undefined`);
+	await page.browser.evaluate(`${button(text)}.click()`);
+};
+
+const SEED: NewCard[] = [
+	{
+		title: "Fix double submit on login",
+		begin: "now",
+		description: "Pressing **Log in** twice sends two requests.",
+		labels: ["bug"],
+	},
+	{ title: "Which export format should the report use?", begin: "now", labels: ["reports"] },
+	{ title: "Dark mode for the settings page", begin: "now", description: "Use the new palette." },
+	{ title: "Write the release notes", begin: "when-unblocked", blockedBy: ["#1", "#3"] },
+	{
+		title: "Speed up the product search, which takes several seconds for customers with large catalogues",
+		begin: "backlog",
+		description: "Most of the time is spent in the filter query.",
+	},
+	{ title: "Call the printer about the new labels", begin: "backlog", mine: true },
+];
+
+it(
+	"adds a board to a project, takes a card with a picture, and shows it all on a board",
+	{ timeout: 120_000 },
+	async () => {
+		const { browser } = page;
+		await page.open(`/?${APP}`);
+		await browser.wait(has("Nothing needs you."));
+		await shot("empty-home");
+		await press("Add a board");
+		await press("Webshop");
+		await browser.wait('document.querySelector("[data-capture] textarea") !== null');
+		await shot("empty-board");
+		// The board found the project's folder by itself.
+		await browser.evaluate('document.querySelector("[aria-label=\\"Board settings\\"]").click()');
+		await browser.wait(has("Checks before landing"));
+		assert.ok(await browser.evaluate<boolean>(has(folder.split("/").at(-1)!)));
+		await shot("settings");
+		await browser.back();
+		await browser.wait('document.querySelector("[data-capture] textarea") !== null');
+		await browser.type("[data-capture] textarea", "A button that does nothing");
+		await browser.evaluate(`(async () => {
+		const canvas = document.createElement("canvas"); canvas.width = 800; canvas.height = 500;
+		const c = canvas.getContext("2d"); c.fillStyle = "#dde7ff"; c.fillRect(0,0,800,500); c.fillStyle = "#3355cc"; c.fillRect(300,200,200,60);
+		const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
+		const data = new DataTransfer(); data.items.add(new File([blob], "shot.png", { type: "image/png" }));
+		document.querySelector("[data-capture] textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+	})()`);
+		await browser.wait('document.querySelector("[data-capture] li img") !== null');
+		await shot("capture");
+		await browser.enter();
+		await browser.wait('document.querySelector("[data-card] img") !== null');
+		assert.equal(await browser.evaluate('document.querySelector("[data-capture] textarea").value'), "");
+		await shot("captured");
+	},
+);
+
+it("works through To do: reviews with pictures, lands, answers, and drags", { timeout: 180_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create(SEED);
+	await waitCards(
+		(cards) =>
+			cards.some((card) => card.stage === "review" && card.run === "idle") &&
+			cards.some((card) => card.asking) &&
+			cards.some((card) => card.progress !== ""),
+		"the agents at work",
+	);
+	await page.open(boardAddress());
+	await browser.wait('document.querySelectorAll("[data-card]").length === 6');
+	await browser.wait('document.querySelector("[data-card] img") !== null');
+	await shot("board");
+	await browser.colorScheme("dark");
+	await shot("board-dark");
+	await browser.colorScheme("light");
+
+	// Drag a backlog card to Working: it starts.
+	await browser.evaluate(`(async () => {
+		const card = [...document.querySelectorAll('[data-column="backlog"] [data-card]')].find((c) => c.innerText.includes("Speed up"));
+		const column = document.querySelector('[data-column="working"]');
+		const data = new DataTransfer();
+		const at = column.getBoundingClientRect();
+		const fire = (on, type) => on.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: at.x + 50, clientY: at.bottom - 20 }));
+		const frame = () => new Promise((done) => setTimeout(done, 50));
+		fire(card, "dragstart"); await frame();
+		fire(column, "dragover"); await frame();
+		window.dropHint = column.innerText;
+		fire(column, "drop"); fire(card, "dragend");
+	})()`);
+	assert.match(await browser.evaluate<string>("window.dropHint"), /Drop to start/);
+	await waitCards(
+		(cards) => cards.some((card) => card.title.startsWith("Speed") && card.stage === "working"),
+		"the drop",
+	);
+
+	// To do: the question first, then the review; landing brings the next one.
+	await page.open(`/?${APP}`);
+	await browser.wait('document.querySelectorAll("[data-todo]").length >= 2');
+	await shot("todo");
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-todo]")].find((b) => b.innerText.includes("Fix double")).click()',
+	);
+	await browser.wait('document.querySelector("[data-panel] [data-land]") !== null');
+	await browser.wait('document.querySelector("[data-panel] img") !== null');
+	await shot("review");
+	await browser.click("[data-land]");
+	await waitCards((cards) => cards.some((each) => each.landed !== null && each.job === null), "the landing");
+	assert.equal(sh("cat login.txt"), "fixed");
+	await browser.wait('!document.querySelector("[data-panel]")?.innerText.includes("Fix double")');
+	await shot("next");
+	// A question is answered where it was asked, beside the card.
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-todo]")].find((b) => b.innerText.includes("Which export")).click()',
+	);
+	await browser.wait(has("Should old exports keep working?"));
+	await shot("question");
+	await browser.click('[aria-label="Fill the window"]');
+	await browser.wait('document.querySelector("[data-panel][data-wide]") !== null');
+	await shot("wide");
+	await browser.click('[aria-label="Beside the board"]');
+
+	await page.open(`/?${APP}`.replace("?", "-/~all?"));
+	await browser.wait(has("All boards"));
+	await shot("overview");
+});
+
+it("fits a phone", { timeout: 120_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create(SEED);
+	await waitCards(
+		(cards) =>
+			cards.some((card) => card.stage === "review" && card.run === "idle") && cards.some((card) => card.asking),
+		"the agents",
+	);
+	await browser.size(PHONE);
+	await page.open(`/?${APP}`);
+	await browser.wait('document.querySelectorAll("[data-todo]").length >= 2');
+	await shot("phone-todo");
+	await browser.evaluate(
+		'[...document.querySelectorAll("[data-todo]")].find((b) => b.innerText.includes("Fix double")).click()',
+	);
+	await browser.wait('document.querySelector("[data-panel] img") !== null');
+	await shot("phone-review");
+	assert.ok(
+		await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+		"nothing sticks out",
+	);
+	await page.open(boardAddress());
+	await browser.wait('document.querySelector("[data-card]") !== null');
+	await shot("phone-board");
+	await browser.click('[aria-label="Show boards"]');
+	await browser.wait(has("All boards"));
+	await shot("phone-rail");
+});

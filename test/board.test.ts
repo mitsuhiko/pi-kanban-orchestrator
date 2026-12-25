@@ -28,7 +28,6 @@ import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environme
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	callAnswer,
 	ids,
 	owner as machineOwner,
 	type PagePerson,
@@ -40,6 +39,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { type BoardId, BoardKind, type Card, type CardId, FIRST_CONFIG, type NewCard } from "../contract.ts";
+import { NS, turnOn } from "./script.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 /** A 1x1 PNG. */
@@ -113,17 +113,8 @@ async function script(answers: readonly string[]): Promise<void> {
 	});
 }
 
-const NS = "tools.mitsuhiko__kanbanestrator__board__";
-/** A turn that runs `code`, with the board's id and `mine()`, the card of the session's worktree, at hand. */
-function turn(code: string): string {
-	return callAnswer("codemode", {
-		code: `const board = ${JSON.stringify(board)};
-const all = (await ${NS}cards({ board })).cards;
-const cwd = (await tools.bash({ command: "pwd" })).output.trim();
-const mine = all.find((c) => c.worktree !== "" && cwd.endsWith(c.worktree.split("/").at(-1)));
-${code}`,
-	});
-}
+/** A turn that runs `code` on this test's board. */
+const turn = (code: string) => turnOn(board, code);
 
 const plain = (title: string, more: Partial<NewCard> = {}): NewCard => ({ title, begin: "backlog", ...more });
 

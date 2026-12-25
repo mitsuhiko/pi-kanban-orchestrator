@@ -29,6 +29,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { Location, LocationInput } from "@earendil-works/pi-roam/v1/harness";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
 import { boardPlugin } from "./plugin.ts";
 
@@ -253,6 +254,13 @@ const one = { card: CardId };
 
 export const BoardView = boardPlugin.view("board");
 export const BoardApp = boardPlugin.app("app");
+
+/** Every session below a place, the last active first: the sidebar's folded list. */
+export const CardSessions = boardPlugin.selection("sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** A board: one per workspace, held by every session below it. */
 export const BoardKind = boardPlugin.thing("board", {

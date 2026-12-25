@@ -7,15 +7,20 @@ import {
 	epochNow,
 	type FacetHost,
 	forbidden,
+	idOf,
 	invalid,
 	type PiRoamPrincipal,
 	type SessionId,
+	ThingsList,
 	until,
 	uuidv7,
+	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { ServerRuntime, SessionAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { SessionControl, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor } from "./cards.ts";
 import {
 	type Author,
@@ -44,6 +49,17 @@ type ErrorKey = Extract<Parameters<typeof messages.message>[0], `error${string}`
 
 function no(key: Exclude<ErrorKey, "errorDirty">): never {
 	throw invalid("args", `kanbanestrator: ${key}`, { message: messages.message(key) });
+}
+
+/** The folder `workspace`'s own session defaults name (a project's); none where they name none. */
+async function projectFolder(workspace: WorkspaceId, ctx: Root): Promise<Location | null> {
+	const list = await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name, from: "here" });
+	const [row] = (await until(list.list, () => true, ctx)).rows;
+	const thing = row === undefined ? undefined : idOf(SessionDefaultsKind, row);
+	if (thing === undefined) return null;
+	const read = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace, thing }), "read");
+	const location = read === undefined ? null : (await until(read.defaults, () => true, ctx)).location;
+	return location?.kind === "folder" ? location.location : null;
 }
 
 export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
@@ -489,7 +505,9 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 							store,
 							{ board, card },
 							({ body }) => {
-								if (!body.archived) return undefined;
+								// Not after all: the card asked what to do with its work, and stays.
+								if (!body.archived)
+									return body.problem?.kind === "archive" ? { body: { problem: null } } : undefined;
 								// Its session and worktree are gone: an unfinished card starts anew.
 								return {
 									body: {
@@ -651,7 +669,10 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 		},
 		making: async ({ thing, workspace, input, by }, ctx) => {
 			const store = await ctx.get(BoardStore, {});
-			const location = input.location === undefined ? null : await placedLocation(workspace, input.location, ctx);
+			const location =
+				input.location === undefined
+					? await projectFolder(workspace, ctx)
+					: await placedLocation(workspace, input.location, ctx);
 			const things = await ctx.get(Things, {});
 			const owner = by.kind === "person" ? by.person : await things.owner({}, ctx);
 			const alone = await store.addBoard({ board: thing as BoardId, workspace, owner, location }, ctx);
