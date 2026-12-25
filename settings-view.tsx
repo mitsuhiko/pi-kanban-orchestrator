@@ -93,6 +93,19 @@ export function BoardSettings({ workspace, held }: { workspace: WorkspaceId; hel
 	return (
 		<div className={styles.settings} data-kanban-settings="">
 			<ErrorLine text={action.error} />
+			<section className={styles.block}>
+				<h3>{t("guide")}</h3>
+				<p className={styles.quiet}>{t("guideHelp")}</p>
+				<Text
+					disabled={off}
+					label={t("guide")}
+					lines
+					onDone={(guide) => {
+						if (edit !== undefined) void action.overlap((ctx) => edit.setGuide({ guide }, ctx));
+					}}
+					value={held.data.orchestrator.guide}
+				/>
+			</section>
 			<Row help={t("folderHelp")} label={t("folder")}>
 				{() => (
 					<LocationPicker

@@ -26,11 +26,12 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { BOARD, entry, event, moved, problem, queueOf, takesPlace, unblocked } from "./cards.ts";
-import type { BoardId, Card, CardFile, CardId, Job, Problem } from "./contract.ts";
+import type { BoardId, Card, CardFile, CardId, Entry, Job, Problem } from "./contract.ts";
 import { IMAGE_TYPES } from "./contract.ts";
 import { FileBox } from "./files.ts";
 import {
@@ -52,16 +53,27 @@ import {
 	worktreePath,
 } from "./git.ts";
 import { runOn } from "./machine.ts";
+import { newsOf, runNews } from "./orchestrator.ts";
 import { CardAgent } from "./own.ts";
 import { boardPlugin } from "./plugin.ts";
 import { assignment, handedBack, REMINDER } from "./prompt.ts";
-import { BoardStore, type Changed, changeCard, type Store, type StoredBoard, type StoredCard } from "./store.ts";
+import {
+	BoardStore,
+	type Changed,
+	changeCard,
+	type Store,
+	type StoredBoard,
+	type StoredCard,
+	type StoredRun,
+} from "./store.ts";
 
 /** More cards and boards than a Pi holds. */
 const MANY = 100_000;
 /** How often sessions' states are looked at (a read from memory), and an open pull request. */
 const LOOK_MS = 1_500;
 const PR_MS = 60_000;
+/** How long a run's news is gathered into one message. */
+const GATHER_MS = 8_000;
 /** Uploads nobody used are forgotten after a day. */
 const LOOSE_MS = 24 * 60 * 60 * 1000;
 
@@ -79,6 +91,7 @@ export function serveEngine(host: FacetHost<PiRoamPrincipal>): void {
 		const keep = self.registry(MachineConnections);
 		const cards = self.liveQuery(store.cards.all, {}, { first: MANY });
 		const boards = self.liveQuery(store.boards.all, {}, { first: MANY });
+		const runs = self.liveQuery(store.runs.all, {}, { first: MANY });
 		const outbox = self.liveQuery(store.outbox.pending, {}, { first: 200 });
 		self.onLive(async (life) => {
 			const engine = new Engine(
@@ -104,6 +117,11 @@ export function serveEngine(host: FacetHost<PiRoamPrincipal>): void {
 						cards,
 						({ rows }) => engine.seeCards(rows),
 						(seen) => until(cards, (now) => now !== seen, life),
+					),
+					follow(
+						runs,
+						({ rows }) => engine.seeRuns(rows),
+						(seen) => until(runs, (now) => now !== seen, life),
 					),
 					follow(
 						boards,
@@ -136,6 +154,9 @@ class Engine {
 	readonly #life: Context;
 	#cards: readonly StoredCard[] = [];
 	#boards = new Map<BoardId, StoredBoard>();
+	#runs: readonly StoredRun[] = [];
+	/** When something new to tell was first seen, by run. */
+	readonly #news = new Map<string, number>();
 	/** The jobs under way, by card, each with what stops it. */
 	readonly #jobs = new Map<string, AbortController>();
 	/** The last landing asked per repository: the next waits for it. */
@@ -182,6 +203,50 @@ class Engine {
 				this.#reviews.delete(request);
 			}
 		this.#react();
+	}
+
+	seeRuns(rows: readonly StoredRun[]): void {
+		this.#runs = rows.filter((row) => row.body.state === "active");
+	}
+
+	/**
+	 * Tells orchestrators what happened to their runs' cards: news is gathered for a moment, so ten cards ending
+	 * together are one message, and what runs along quietly is none.
+	 */
+	async #tellRuns(root: Root): Promise<void> {
+		const cards = new Map(this.#cards.map((row) => [row.card, row.body]));
+		for (const row of this.#runs) {
+			const board = this.#boards.get(row.board);
+			if (board === undefined || board.config.paused) continue;
+			const { news, now, over } = newsOf(row.body, row.told, cards);
+			if (news.length === 0 && !over) {
+				this.#news.delete(row.run);
+				continue;
+			}
+			const since = this.#news.get(row.run) ?? Date.now();
+			this.#news.set(row.run, since);
+			if (!over && Date.now() - since < GATHER_MS) continue;
+			const store = await root.get(BoardStore, {});
+			const { session } = await store.orchestrator({ board: row.board }, root);
+			const [state] =
+				session === null ? [] : await (await root.get(Things, {})).archivedOf({ workspaces: [session] }, root);
+			// Without its orchestrator a run still goes on; the news waits for the next one.
+			if (session === null || state === undefined || state.archived) continue;
+			const seq = row.seq + 1;
+			await (await root.get(CardAgent, { session })).say(
+				{
+					board: row.board,
+					author: THE_BOARD,
+					text: runNews(row.body, news, cards, over),
+					pictures: [],
+					requestId: `run:${row.run}:${seq}`,
+				},
+				root,
+			);
+			await store.toldRun({ board: row.board, run: row.run, told: now, seq }, root);
+			if (over) await store.endRun({ board: row.board, run: row.run, state: "done" }, root);
+			this.#news.delete(row.run);
+		}
 	}
 
 	/** Wakes agents that waited, and starts queued cards while their boards have room. */
@@ -417,7 +482,7 @@ class Engine {
 		await agent.say(
 			{
 				board: at.board,
-				author: "Kanban board",
+				author: THE_BOARD,
 				text,
 				pictures: picturesOf(files),
 				requestId: `assignment:${at.card}`,
@@ -670,6 +735,7 @@ class Engine {
 		for (;;) {
 			try {
 				await this.#asServer((root) => this.#look(root), this.#life);
+				await this.#asServer((root) => this.#tellRuns(root), this.#life);
 				if (Date.now() - swept > 60 * 60 * 1000) {
 					swept = Date.now();
 					await this.#asServer(async (root) => {
@@ -797,17 +863,13 @@ class Engine {
 				continue;
 			}
 			const files = (await store.files(at, root)).filter((file) => file.entry === next.id);
+			const leads = (await store.orchestrator({ board: at.board }, root)).session;
 			const listed = files.map((file) => `- ${file.name} (attachment ${file.id}, ${file.mime})`).join("\n");
 			const agent = await root.get(CardAgent, { session });
 			await agent.say(
 				{
 					board: at.board,
-					author:
-						next.author.kind === "person"
-							? `${next.author.name} on the card`
-							: next.author.kind === "agent"
-								? "Another agent on the card"
-								: "Kanban board",
+					author: authorOf(next.author, leads),
 					text: listed === "" ? next.text : `${next.text}\n\nAttached to card ${at.card}:\n${listed}`,
 					pictures: picturesOf(files),
 					requestId: `entry:${next.id}`,
@@ -874,6 +936,16 @@ class Engine {
 /** The files an agent gets as pictures. */
 function picturesOf(files: readonly CardFile[]) {
 	return files.filter((file) => IMAGE_TYPES.includes(file.mime)).map(({ id, name, mime }) => ({ id, name, mime }));
+}
+
+const THE_BOARD: InputAuthor = { kind: "plugin", plugin: boardPlugin.name, name: "Kanban board" };
+
+/** Who a card's agent reads an entry as: people under the board's name, as they wrote on the card. */
+function authorOf(author: Entry["author"], leads: SessionId | null): InputAuthor {
+	const named = (name: string): InputAuthor => ({ ...THE_BOARD, name }) as InputAuthor;
+	if (author.kind === "person") return named(`${author.name} on the card`);
+	if (author.kind === "board") return THE_BOARD;
+	return named(author.session === leads ? "The board's orchestrator" : "Another agent on the card");
 }
 
 function keyOf({ board, card }: At): At {

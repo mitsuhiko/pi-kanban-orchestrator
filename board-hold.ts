@@ -4,7 +4,7 @@ import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type Held, useThing } from "@earendil-works/pi-roam/v1/web";
 import { type BoardId, BoardKind } from "./contract.ts";
 
-export const BOARD_READ = ["info", "cards", "atOnce"] as const;
+export const BOARD_READ = ["info", "cards", "atOnce", "orchestrator", "runs"] as const;
 
 export type BoardHeld = Held<(typeof BoardKind)["contract"], typeof BOARD_READ>;
 

@@ -18,6 +18,7 @@ import {
 	obj,
 	opt,
 	type PiRoamPrincipal,
+	Question,
 	type Reference,
 	type SessionId,
 	SessionRequests,
@@ -59,6 +60,7 @@ import {
 	NewCard,
 	Review,
 } from "./contract.ts";
+import { orchestratorSection } from "./orchestrator.ts";
 import { CardAgent } from "./own.ts";
 import { boardPlugin } from "./plugin.ts";
 import { cardSection } from "./prompt.ts";
@@ -95,7 +97,27 @@ export default defineFacet((host, self) => {
 				}
 				return undefined;
 			};
-			return { prompt: [{ key: "kanban_card", render: () => mine() }] };
+			/** What the orchestrator goes by, in every request: its memory is the board, not the conversation. */
+			const leading = (): string | undefined => {
+				for (const { ref, thing } of things) {
+					const { orchestrator, cards, runs, info } = ref;
+					if (orchestrator?.value.session !== session || cards === undefined) continue;
+					return orchestratorSection({
+						board: thing,
+						guide: orchestrator.value.guide,
+						runs: runs?.value ?? [],
+						cards: cards.value,
+						mayLand: info?.value.config.agentsLand === true,
+					});
+				}
+				return undefined;
+			};
+			return {
+				prompt: [
+					{ key: "kanban_card", render: () => mine() },
+					{ key: "kanban_orchestrator", render: () => leading() },
+				],
+			};
 		});
 	});
 	thingTools(self, BoardKind, {
@@ -118,6 +140,10 @@ export default defineFacet((host, self) => {
 			block(),
 			finish(),
 			land(),
+			run(),
+			sendBack(),
+			answer(),
+			landFor(),
 		],
 	});
 });
@@ -493,6 +519,68 @@ async function modelled(open: OpenHarness, settings: SettingsNow, ctx: Context):
 		await new Promise((resolve) => setTimeout(resolve, MODEL_LOOK_MS));
 }
 
+const LEADS = "Only for the board's orchestrator.";
+
+function run() {
+	return defineTool({
+		name: "run",
+		description:
+			`Works through cards towards a goal (${FROM}): queues those not started; the board starts them, a few at once, in ` +
+			"the order of their column. End your turn after it: you are told when cards are offered, ask, fail or are done, " +
+			`and once all are. \`goal\` is what you check the results against. Answers \`{ run }\`. ${LEADS}`,
+		parameters: obj({
+			...board,
+			title: str({ min: 1, max: 200 }),
+			goal: str({ max: 10_000 }),
+			cards: arr(CardId, { min: 1, max: 500 }),
+		}),
+		structuredOutputSchema: obj({ run: str() }),
+		execute: async ({ board: id, ...args }, _api, context) =>
+			answered({ run: await chord(async (ctx) => (await work(id, ctx)).startRun(args, ctx), context) }),
+	});
+}
+
+function sendBack() {
+	return defineTool({
+		name: "send-back",
+		description: `Sends a card in review back to its agent with what to change (${FROM}; ${CARD_FROM}). ${LEADS}`,
+		parameters: obj({ ...oneCard, text: str({ min: 1, max: 50_000 }) }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board: id, card: which, text }, _api, context) => {
+			await chord(async (ctx) => (await write(id, ctx)).requestChanges({ card: which, text }, ctx), context);
+			return answered({});
+		},
+	});
+}
+
+function answer() {
+	return defineTool({
+		name: "answer",
+		description:
+			`Answers what a card's agent asked, in a person's stead (${FROM}; ${CARD_FROM}): the open question is taken back ` +
+			`from them. Leave it to them when your instructions say so or you aren't sure. ${LEADS}`,
+		parameters: obj({ ...oneCard, text: str({ min: 1, max: 50_000 }) }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board: id, card: which, text }, _api, context) => {
+			await chord(async (ctx) => (await work(id, ctx)).answer({ card: which, text }, ctx), context);
+			return answered({});
+		},
+	});
+}
+
+function landFor() {
+	return defineTool({
+		name: "land-card",
+		description: `Lands a card in review, on boards that let agents land (${FROM}; ${CARD_FROM}); elsewhere a person does. ${LEADS}`,
+		parameters: obj(oneCard),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board: id, card: which }, _api, context) => {
+			await chord(async (ctx) => (await work(id, ctx)).landFor({ card: which }, ctx), context);
+			return answered({});
+		},
+	});
+}
+
 /** The mention a picture in a message is placed as. */
 const PICTURE = boardPlugin.id("picture") as unknown as MentionTypeName;
 
@@ -513,7 +601,7 @@ function serveCardAgent(host: FacetHost<PiRoamPrincipal>): void {
 						{
 							text,
 							requestId,
-							author: { kind: "plugin", plugin: boardPlugin.name, name: author },
+							author,
 							whenBusy: "steer",
 							mentions: async (_deadline, context) => ({
 								text,
@@ -559,6 +647,17 @@ function serveCardAgent(host: FacetHost<PiRoamPrincipal>): void {
 					runtime.value.host.root(async (root) => {
 						const requests = await root.get(SessionRequests, { session });
 						return (await requests.page({ closed: false, limit: 1 }, root)).rows.length > 0;
+					}, ctx),
+				dropQuestions: (_args, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const { rows } = await (await root.get(SessionRequests, { session })).page(
+							{ closed: false, limit: 100 },
+							root,
+						);
+						const writes = await root.get(SessionRequestWrites, { session });
+						for (const row of rows)
+							if (row.type === Question.name) await writes.withdraw({ request: row.request }, root);
+						return null;
 					}, ctx),
 				withdraw: ({ request }, ctx) =>
 					runtime.value.host.root(async (root) => {

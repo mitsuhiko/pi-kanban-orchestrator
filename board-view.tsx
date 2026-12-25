@@ -3,7 +3,14 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, SettingsIcon, useAction, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	SettingsIcon,
+	SmartToyIcon,
+	useAction,
+	useMessages,
+	useNarrowViewport,
+} from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./board.module.css";
 import type { BoardHeld } from "./board-hold.ts";
@@ -13,6 +20,7 @@ import { inColumn, orderFor, queueOf } from "./cards.ts";
 import { Composer, useDraft } from "./composer.tsx";
 import { AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { Runs, useTell } from "./orchestrator-panel.tsx";
 import { Picture } from "./pictures.tsx";
 
 export type BoardProps = {
@@ -23,13 +31,26 @@ export type BoardProps = {
 	readonly open: CardId | undefined;
 	readonly onOpen: (card: CardId | undefined) => void;
 	readonly onSettings: () => void;
+	/** Whether the orchestrator shows beside the board. */
+	readonly orchestrating: boolean;
+	readonly onOrchestrator: (on: boolean) => void;
 };
 
 /** What was just done, and how to take it back. */
 type Undo = { readonly text: string; readonly back: Parameters<Run>[0] };
 const UNDO_MS = 8_000;
 
-export function BoardScreen({ held, workspace, board, name, open, onOpen, onSettings }: BoardProps) {
+export function BoardScreen({
+	held,
+	workspace,
+	board,
+	name,
+	open,
+	onOpen,
+	onSettings,
+	orchestrating,
+	onOrchestrator,
+}: BoardProps) {
 	const { t } = useMessages(messages);
 	const narrow = useNarrowViewport();
 	const action = useAction(held);
@@ -147,8 +168,22 @@ export function BoardScreen({ held, workspace, board, name, open, onOpen, onSett
 				>
 					<SettingsIcon />
 				</button>
+				<span className={styles.grow} />
+				<button
+					aria-pressed={orchestrating}
+					className={styles.lead}
+					data-orchestrator-open=""
+					onClick={() => onOrchestrator(!orchestrating)}
+					type="button"
+				>
+					<SmartToyIcon />
+					{t("orchestrator")}
+				</button>
 			</header>
-			{held.can.write === undefined ? null : <Capture board={board} held={held} />}
+			{held.can.write === undefined ? null : (
+				<Capture board={board} held={held} onTold={() => onOrchestrator(true)} />
+			)}
+			<Runs held={held} />
 			<ErrorLine text={action.error} />
 			{narrow ? (
 				<div className={styles.tabs} role="tablist">
@@ -375,11 +410,12 @@ function beforeAt(column: HTMLElement, y: number, dragged: CardId | undefined): 
 }
 
 /** One field: the first line is the title. Enter adds a card, with Cmd or Ctrl it starts too. */
-export function Capture({ held, board, autoFocus }: { held: BoardHeld; board: ThingId; autoFocus?: boolean }) {
+export function Capture({ held, board, onTold }: { held: BoardHeld; board: ThingId; onTold: () => void }) {
 	const { t } = useMessages(messages);
 	const draft = useDraft(held, `${board}:new`);
 	const action = useAction(held);
 	const [mine, setMine] = useState(false);
+	const tell = useTell(held, draft, onTold);
 	const write = held.can.write;
 	const submit = ({ alt }: { alt: boolean }) => {
 		if (write === undefined || draft.uploading) return;
@@ -402,9 +438,8 @@ export function Capture({ held, board, autoFocus }: { held: BoardHeld; board: Th
 	return (
 		<div className={styles.capture} data-capture="" data-used={draft.empty ? undefined : ""}>
 			<Composer
-				autoFocus={autoFocus === true}
 				draft={draft}
-				error={action.error}
+				error={action.error ?? tell.error}
 				held={held}
 				label={t("capture")}
 				onSubmit={submit}
@@ -433,6 +468,15 @@ export function Capture({ held, board, autoFocus }: { held: BoardHeld; board: Th
 								{t("addAndStart")}
 							</Button>
 						)}
+						<Button
+							data-ask-orchestrator=""
+							disabled={draft.uploading || tell.pending}
+							hierarchy="tertiary"
+							iconStart={<SmartToyIcon />}
+							onClick={tell.send}
+						>
+							{t("askOrchestrator")}
+						</Button>
 					</>
 				)}
 			</Composer>

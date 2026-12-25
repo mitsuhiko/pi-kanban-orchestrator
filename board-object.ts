@@ -11,6 +11,7 @@ import {
 	invalid,
 	type PiRoamPrincipal,
 	type SessionId,
+	sessionOf,
 	ThingsList,
 	until,
 	uuidv7,
@@ -18,9 +19,9 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { ServerRuntime, SessionAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { makeWorkspace, ServerRuntime, SessionAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
-import { SessionControl, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
+import { SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor, takesPlace, unblocked } from "./cards.ts";
 import {
 	AT_ONCE,
@@ -29,10 +30,12 @@ import {
 	BoardKind,
 	type Card,
 	type CardChange,
+	type CardFile,
 	type CardId,
 	CHUNK,
 	FILE_MAX,
 	FIRST_CONFIG,
+	IMAGE_TYPES,
 	type NewCard,
 	type Someone,
 	type Status,
@@ -42,9 +45,14 @@ import { BoardFiles, FileBox } from "./files.ts";
 import { type Place, repoOf, workState } from "./git.ts";
 import { runOn } from "./machine.ts";
 import { messages } from "./messages.ts";
-import { BoardStore, changeCard, firstInner, type StoredBoard, type StoredCard } from "./store.ts";
+import { DEFAULT_GUIDE } from "./orchestrator.ts";
+import { CardAgent } from "./own.ts";
+import { BoardStore, changeCard, firstInner, NO_ORCHESTRATOR, type StoredBoard, type StoredCard } from "./store.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
+/** How often the orchestrator sends one card back before a person has to look. */
+const SENDS_BACK = 3;
+
 type ErrorKey = Extract<Parameters<typeof messages.message>[0], `error${string}`>;
 
 function no(key: Exclude<ErrorKey, "errorDirty">): never {
@@ -110,6 +118,14 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						message: messages.message("errorNotYours"),
 					});
 			};
+			/** Refuses unless the calling agent is the board's orchestrator. */
+			const leads = async (ctx: Root): Promise<void> => {
+				const { session } = await store.orchestrator({ board }, ctx);
+				if (caller.kind !== "agent" || caller.session !== session)
+					throw forbidden("kanbanestrator: only the board's orchestrator does that", {
+						message: messages.message("errorLeads"),
+					});
+			};
 			const maySend = async (session: SessionId, ctx: Root): Promise<void> => {
 				// An agent on this board may put work back in front of another card's agent only as a person's helper would:
 				// through the card, which says who wrote it.
@@ -142,6 +158,9 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 				if (by.kind === "agent" && by.card !== undefined) {
 					from = by.card;
 					responsible = all.find((each) => each.card === by.card)?.body.responsible ?? null;
+				} else if (by.kind === "agent") {
+					const lead = await store.orchestrator({ board }, ctx);
+					if (lead.session === by.session) responsible = lead.by;
 				}
 				const bodies = all.map((each) => each.body);
 				let order = orderFor(bodies, status, "", "");
@@ -302,6 +321,19 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						config: rows[0]?.config ?? FIRST_CONFIG,
 						statuses: rows[0]?.statuses ?? [],
 					})),
+				orchestrator: () =>
+					self.derive([self.liveQuery(store.orchestrators.ofBoard, { board }, { first: 1 })], ([{ rows }]) => ({
+						...(rows[0]?.body ?? NO_ORCHESTRATOR),
+						guide: rows[0]?.body.guide || DEFAULT_GUIDE,
+					})),
+				runs: () =>
+					self.derive([self.liveQuery(store.runs.ofBoard, { board }, { first: 10_000 })], ([{ rows }]) => {
+						const all = rows.map((row) => row.body).sort((a, b) => b.startedAt - a.startedAt);
+						return [
+							...all.filter((run) => run.state === "active"),
+							...all.filter((run) => run.state !== "active").slice(0, 5),
+						];
+					}),
 				atOnce: () => self.derive([boardRows], ([{ rows }]) => rows[0]?.atOnce ?? AT_ONCE),
 				cards: () =>
 					self.derive([self.liveQuery(store.cards.ofBoard, { board }, { first: 100_000 })], ([{ rows }]) =>
@@ -392,8 +424,20 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				requestChanges: async ({ card, text, files }, ctx) => {
-					if (caller.kind !== "person") no("errorPeopleOnly");
 					const by = await author(ctx);
+					if (caller.kind !== "person") {
+						await leads(ctx);
+						// Two agents could go on like this for ever: a person's word starts the count anew.
+						const said = await store.entries({ board, card }, ctx);
+						const last = said.findLastIndex((each) => each.author.kind === "person");
+						const mine = said
+							.slice(last + 1)
+							.filter(
+								(each) =>
+									each.author.kind === "agent" && by.kind === "agent" && each.author.session === by.session,
+							);
+						if (mine.filter((each) => each.delivery !== "none").length >= SENDS_BACK) no("errorSentBack");
+					}
 					const row = await boardNow(ctx);
 					const { body } = await cardNow(card, ctx);
 					if (body.session !== null) await maySend(body.session, ctx);
@@ -413,6 +457,120 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						},
 						ctx,
 					);
+					return null;
+				},
+				tell: async ({ id, text, files }, ctx) => {
+					const who = ctx.principal;
+					if (who?.kind !== "person") return no("errorPeopleOnly");
+					if (text.trim() === "" && (files ?? []).length === 0) return null;
+					const { session: known } = await store.orchestrator({ board }, ctx);
+					const [state] = known === null ? [] : await things.archivedOf({ workspaces: [known] }, ctx);
+					let session = state === undefined || state.archived ? null : known;
+					const row = await boardNow(ctx);
+					if (session === null) {
+						const made = await makeWorkspace(
+							things,
+							SessionWorkspace,
+							{
+								workspace: row.workspace,
+								name: "Orchestrator",
+								input: {
+									nameFromFirstMessage: false,
+									...(row.location === null
+										? {}
+										: { location: { kind: "folder" as const, location: row.location } }),
+								},
+								by: { kind: "person", person: who.person },
+							},
+							ctx,
+						);
+						session = sessionOf(made.workspace);
+						await store.setOrchestrator({ board, session, by: { person: who.person, name: who.name } }, ctx);
+					} else await maySend(session, ctx);
+					const attached: CardFile[] = [];
+					for (const file of files ?? []) {
+						const found = await store.file({ id: file }, ctx);
+						if (found?.board === board && found.complete) attached.push(found.file);
+					}
+					const listed = attached.map((file) => `- ${file.name} (attachment ${file.id}, ${file.mime})`).join("\n");
+					const to = session;
+					await runtime.value.host.root(async (root) => {
+						await (await root.get(CardAgent, { session: to })).say(
+							{
+								board,
+								author: { kind: "person", person: who.person, name: who.name },
+								text: listed === "" ? text : `${text}\n\nAttached:\n${listed}`,
+								pictures: attached
+									.filter((file) => IMAGE_TYPES.includes(file.mime))
+									.map(({ id, name, mime }) => ({ id, name, mime })),
+								requestId: `tell:${id}`,
+							},
+							root,
+						);
+					}, ctx);
+					return null;
+				},
+				setGuide: async ({ guide }, ctx) => {
+					// The default is kept as none, so a better one reaches boards that never changed it.
+					const own = guide.trim() === DEFAULT_GUIDE.trim() ? "" : guide;
+					await store.setOrchestrator({ board, guide: own }, ctx);
+					return null;
+				},
+				startRun: async ({ title, goal, cards }, ctx) => {
+					await leads(ctx);
+					const all = new Map((await store.cardsNow({ board }, ctx)).map((each) => [each.card, each.body]));
+					const wanted = [...new Set(cards)];
+					for (const id of wanted) {
+						const card = all.get(id);
+						if (card === undefined) no("errorCard");
+						if (card.archived) no("errorArchived");
+						if (card.worker !== "agent") no("errorPersonsCard");
+					}
+					const id = uuidv7();
+					const body = { id, title, goal, cards: wanted, state: "active" as const, startedAt: epochNow() };
+					// Written before its cards start, so nothing they do is missed; done ones are no news.
+					const told = Object.fromEntries(
+						wanted.flatMap((card) => (all.get(card)?.stage === "done" ? [[card, "done"]] : [])),
+					);
+					await store.addRun({ board, run: id, body, told, seq: 0 }, ctx);
+					for (const card of wanted)
+						await change(
+							card,
+							(now) => (now.body.stage === "backlog" ? { body: { autoStart: true, problem: null } } : undefined),
+							ctx,
+						);
+					return id;
+				},
+				stopRun: async ({ run }, ctx) => {
+					const mine = (await store.runsNow({ board }, ctx)).find((each) => each.run === run);
+					if (mine === undefined) return null;
+					if (caller.kind !== "person") await leads(ctx);
+					if (!(await store.endRun({ board, run, state: "stopped" }, ctx))) return null;
+					// Agents at work finish their cards; nothing more starts.
+					for (const card of mine.body.cards)
+						await change(
+							card,
+							(now) => (now.body.autoStart ? { body: { autoStart: false } } : undefined),
+							ctx,
+						).catch(() => undefined);
+					return null;
+				},
+				answer: async ({ card, text }, ctx) => {
+					await leads(ctx);
+					const by = await author(ctx);
+					const { session } = (await cardNow(card, ctx)).body;
+					if (session === null) return no("errorNoAgent");
+					await change(card, () => ({ entries: [entry(by, "comment", text, "pending")] }), ctx);
+					await runtime.value.host.root(async (root) => {
+						await (await root.get(CardAgent, { session })).dropQuestions({}, root);
+					}, ctx);
+					return null;
+				},
+				landFor: async ({ card }, ctx) => {
+					await leads(ctx);
+					if (!(await boardNow(ctx)).config.agentsLand) no("errorAgentsLand");
+					if ((await cardNow(card, ctx)).body.stage !== "review") no("errorStage");
+					await landCard(card, await author(ctx), ctx);
 					return null;
 				},
 				again: async ({ card }, ctx) => {

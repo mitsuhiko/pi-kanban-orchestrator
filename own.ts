@@ -2,6 +2,7 @@
 // agent, and say what the agent asked. Only the server holds it.
 
 import { arr, bool, method, obj, type RequestId, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { BoardId } from "./contract.ts";
 import { boardPlugin } from "./plugin.ts";
 
@@ -9,15 +10,17 @@ import { boardPlugin } from "./plugin.ts";
 export const Picture = obj({ id: str(), name: str(), mime: str() });
 
 export const CardAgent = boardPlugin.remote("card-agent", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	methods: {
 		/** Places a message by `author`; one with the same `requestId` is placed once. */
-		say: method(obj({ board: BoardId, author: str(), text: str(), pictures: arr(Picture), requestId: str() })),
+		say: method(obj({ board: BoardId, author: InputAuthor, text: str(), pictures: arr(Picture), requestId: str() })),
 		/** Whether a request of this session is open. */
 		asking: method(obj({}), bool()),
+		/** Takes back the questions its agent asked people, answered another way. */
+		dropQuestions: method(obj({})),
 		withdraw: method(obj({ request: str<RequestId>() })),
 	},
 });

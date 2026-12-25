@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "mitsuhiko.kanbanestrator",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Kanbanestrator",
 	"description": "Run a project from its Kanban board, people and agents together: every started card gets an agent in a git worktree of its own, and landing the card merges the work and cleans up."
 }

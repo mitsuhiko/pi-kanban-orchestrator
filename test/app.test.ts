@@ -86,7 +86,7 @@ async function asOwner<T>(fn: (ctx: Root) => Promise<T>): Promise<T> {
 	return (await page.server.client(page.as, context)).root(fn, context);
 }
 
-async function makeBoard(): Promise<void> {
+async function makeBoard(work = WORK): Promise<void> {
 	await page.server.host.root(async (ctx) => {
 		const by = { kind: "person", person: page.as.person } as const;
 		const made = await makeThing(
@@ -100,7 +100,7 @@ async function makeBoard(): Promise<void> {
 	await asOwner(async (ctx) => {
 		const provider = await testModelProvider(
 			page.server,
-			{ workspace: project, by: page.as, script: [turnOn(board, WORK), "Done for now."] },
+			{ workspace: project, by: page.as, script: [turnOn(board, work), "Done for now."] },
 			ctx,
 		);
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
@@ -176,6 +176,18 @@ it(
 		await browser.wait(has("Checks before landing"));
 		assert.ok(await browser.evaluate<boolean>(has(folder.split("/").at(-1)!)));
 		await shot("settings");
+		// Real presses, where a person would: every control gets its own, and nothing lies over the page.
+		const pressAt = (selector: string) =>
+			browser.evaluate<boolean>(
+				`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e === hit || e.contains(hit); })()`,
+			);
+		for (const control of ["input[type=checkbox]", "select", "textarea", 'input[value=".worktrees"]'])
+			assert.ok(await pressAt(`[data-kanban-settings] ${control}`), `${control} can be pressed`);
+		assert.ok(await pressAt('a[href*="~inbox"]'), "and so can the sidebar");
+		await browser.click("[data-kanban-settings] input[type=checkbox]");
+		await browser.wait('document.querySelector("[data-kanban-settings] input[type=checkbox]").checked');
+		await browser.click("[data-kanban-settings] input[type=checkbox]");
+		await browser.wait('!document.querySelector("[data-kanban-settings] input[type=checkbox]").checked');
 		await browser.back();
 		await browser.wait('document.querySelector("[data-capture] textarea") !== null');
 		await browser.type("[data-capture] textarea", "A button that does nothing");
@@ -382,3 +394,37 @@ it(
 		await shot("sessions");
 	},
 );
+
+it("talks to the orchestrator beside the board, and shows its run", { timeout: 40_000 }, async () => {
+	const { browser } = page;
+	await makeBoard(`
+if (mine === undefined) {
+	const cards = all.filter((c) => c.stage === "backlog").map((c) => c.id);
+	if (cards.length > 0) await ${NS}run({ board, title: "Clear the backlog", goal: "Everything done", cards });
+	return 1;
+}
+await ${NS}progress({ board, card: mine.id, text: "Reading the code" });
+await tools.bash({ command: "sleep 100" }); return 1;`);
+	await create(["one", "two", "three", "four", "five"].map((title) => ({ title, begin: "backlog" as const })));
+	await page.open(boardAddress());
+	await browser.wait('document.querySelector("[data-orchestrator-open]") !== null');
+	await browser.click("[data-orchestrator-open]");
+	await press("Work through everything in the backlog and tell me what came of it.");
+	await shot("orchestrator-first");
+	await browser.click("[data-orchestrator] textarea");
+	await browser.enter();
+	await browser.wait('document.querySelector("[data-run]") !== null');
+	await browser.wait('document.querySelector("[data-run]").innerText.includes("3 running")');
+	await browser.wait('document.querySelector("[data-orchestrator]").innerText.includes("Work through everything")');
+	await shot("orchestrator");
+	// Later words go through the session's own field, or from the board's.
+	await browser.click('[data-orchestrator] [aria-label="Close"]');
+	await browser.type("[data-capture] textarea", "And how is it going?");
+	await browser.click("[data-ask-orchestrator]");
+	await browser.wait('document.querySelector("[data-orchestrator]")?.innerText.includes("And how is it going?")');
+	await browser.click('[data-orchestrator] [aria-label="Instructions for the orchestrator"]');
+	await browser.wait(
+		'(() => { const e = [...document.querySelectorAll("textarea")].find((e) => e.value.includes("Questions from agents")); return e !== undefined && e.getBoundingClientRect().top < innerHeight; })()',
+	);
+	await shot("guide");
+});

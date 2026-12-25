@@ -15,6 +15,13 @@ worktree of its own. Landing the card merges the work and removes the worktree.
 4. **To do** collects what needs you: questions, reviews, stuck cards and your own cards. **Land** merges a card into the
    base branch. **Request changes** sends it back to its agent.
 
+**Orchestrator**, at the top right of a board, is one agent for the whole board, in one session that goes on. Tell it what
+you want ("work through the backlog and tell me what came of it"), or write into the new-card field and press **Ask the
+orchestrator**. It makes cards and works through them in **runs**: the board starts the cards, a few at once, and tells it
+when one is offered, asks, gets stuck or is done. It may send work back (three times, then a person looks), answer agents'
+questions, and land cards where the board lets agents land. What it goes by is yours to write: the pencil opens its
+instructions, like an AGENTS.md that agents can't change.
+
 **Inbox** has every request in Pi that waits for you, of cards or not, and answers them in place.
 
 The sidebar shows under each board what its agents are doing right now. **Other sessions** are those of no card.
@@ -53,6 +60,7 @@ counts. A folder outside the project (`../name`) avoids it.
 `mitsuhiko__kanbanestrator__board`, for every session at or below a place with a board:
 
 - `make`, `cards`, `card`, `create`, `edit`, `start`, `comment`, `attach`, `attachment`
+- in the board's orchestrator: `run`, `send-back`, `answer`, and `land-card` where the board allows it
 - on the card a session belongs to: `progress`, `ready`, `block`, `finish`, and `land` where the board allows it
 
 ## Who may do what

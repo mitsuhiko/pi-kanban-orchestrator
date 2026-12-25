@@ -43,6 +43,7 @@ import { ago, shownOf, useT } from "./card-state.ts";
 import { inColumn, markOf, queueOf, todoOf } from "./cards.ts";
 import { BoardApp, BoardKind, type Card, type CardId, CardSessions, STAGES } from "./contract.ts";
 import { InboxScreen, useInboxCount } from "./inbox-view.tsx";
+import { OrchestratorPanel } from "./orchestrator-panel.tsx";
 import { BoardSettings } from "./settings-view.tsx";
 
 /** What the app shows at its address: the focus's main screen (with a card open), its settings, or the overview. */
@@ -50,6 +51,8 @@ export type AppRoute =
 	| { readonly kind: "main" }
 	| { readonly kind: "card"; readonly card: CardId }
 	| { readonly kind: "settings" }
+	/** The board with its orchestrator beside it. */
+	| { readonly kind: "orchestrator" }
 	| { readonly kind: "all" }
 	| { readonly kind: "sessions" }
 	| { readonly kind: "inbox"; readonly request?: RequestId };
@@ -62,6 +65,7 @@ export const appRoute: RouteShape<AppRoute> = {
 		if (first === "~card" && second !== undefined && segments.length === 2)
 			return { value: { kind: "card", card: second }, inner: [] };
 		if (first === "~settings" && segments.length === 1) return { value: { kind: "settings" }, inner: [] };
+		if (first === "~orchestrator" && segments.length === 1) return { value: { kind: "orchestrator" }, inner: [] };
 		if (first === "~all" && segments.length === 1) return { value: { kind: "all" }, inner: [] };
 		if (first === "~sessions" && segments.length === 1) return { value: { kind: "sessions" }, inner: [] };
 		if (first === "~inbox" && segments.length <= 2)
@@ -79,6 +83,8 @@ export const appRoute: RouteShape<AppRoute> = {
 				return ["~card", value.card];
 			case "settings":
 				return ["~settings"];
+			case "orchestrator":
+				return ["~orchestrator"];
 			case "all":
 				return ["~all"];
 			case "sessions":
@@ -347,7 +353,13 @@ function Sessions({ all, root }: { all: Boards; root: WorkspaceId }) {
 	const now = useNow();
 	const [text, setText] = useState("");
 	const mine = useMemo(
-		() => new Set(all.boards.flatMap((board) => board.held.data.cards.map((card) => card.session as string | null))),
+		() =>
+			new Set(
+				all.boards.flatMap((board) => [
+					board.held.data.orchestrator.session as string | null,
+					...board.held.data.cards.map((card) => card.session),
+				]),
+			),
 		[all],
 	);
 	const placeOf = useMemo(() => new Map(all.boards.map((board) => [board.workspace, board.place])), [all]);
@@ -674,6 +686,7 @@ export function Board({
 	const t = useT();
 	const narrow = useNarrowViewport();
 	const card = route.value.kind === "card" ? route.value.card : undefined;
+	const leading = route.value.kind === "orchestrator";
 	const onOpen = (next: CardId | undefined) => {
 		if (next === undefined) route.go(MAIN);
 		else if (card === undefined) route.go({ kind: "card", card: next });
@@ -714,17 +727,31 @@ export function Board({
 				document.querySelector<HTMLElement>(`[data-card="${card}"]`)?.focus();
 			}}
 		>
-			{narrow && card !== undefined ? null : (
+			{narrow && (card !== undefined || leading) ? null : (
 				<BoardScreen
 					board={thing}
 					held={held}
 					name={name}
 					onOpen={onOpen}
+					onOrchestrator={(on) => {
+						const to: AppRoute = on ? { kind: "orchestrator" } : MAIN;
+						if (route.value.kind === "main" || !on) route.go(to);
+						else route.replace(to);
+					}}
 					onSettings={() => route.go({ kind: "settings" })}
+					orchestrating={leading}
 					open={card}
 					workspace={workspace}
 				/>
 			)}
+			{leading ? (
+				<OrchestratorPanel
+					board={thing}
+					held={held}
+					onClose={() => route.go(MAIN)}
+					onGuide={() => route.go({ kind: "settings" })}
+				/>
+			) : null}
 			{card === undefined ? null : (
 				<CardPanel
 					board={thing}

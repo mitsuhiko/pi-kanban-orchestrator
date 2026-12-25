@@ -416,3 +416,105 @@ await ${NS}finish({ board, card: mine.id, summary: "Done" }); return 1;`,
 	await watched;
 	assert.equal(most, 1);
 });
+
+it("works through a run with its orchestrator: told, sending back, answering, over", async () => {
+	// Every session has this one script: the orchestrator is the one whose folder is no worktree.
+	const lead = (code: string, agent: string) =>
+		turn(`if (mine === undefined) { ${code} } else { ${agent} } return 1;`);
+	const offer = (name: string) =>
+		`await tools.bash({ command: "echo ${name} > " + mine.number + ".txt && git add . && git commit -qm x" }); await ${NS}ready({ board, card: mine.id, summary: "${name}" });`;
+	await script([
+		lead(
+			`const made = (await ${NS}create({ board, cards: [{ title: "Plain", begin: "backlog" }, { title: "Asks", begin: "backlog" }] })).cards;
+await ${NS}run({ board, title: "Both", goal: "Two files", cards: made });`,
+			`if (mine.title === "Asks") await tools.pi__things__workspace__ask({ question: "Red or blue?" }); else { ${offer("weak")} }`,
+		),
+		"Over to them.",
+		// Told of the offer and the question, together or one after the other.
+		lead(
+			`for (const c of all) { if (c.stage === "review" && c.summary === "weak") await ${NS}send_back({ board, card: c.id, text: "Better" }); if (c.asking) await ${NS}answer({ board, card: c.id, text: "Blue" }); }`,
+			offer("good"),
+		),
+		"Dealt with.",
+		lead(
+			`for (const c of all) { if (c.stage === "review" && c.summary === "weak") await ${NS}send_back({ board, card: c.id, text: "Better" }); if (c.asking) await ${NS}answer({ board, card: c.id, text: "Blue" }); }`,
+			"",
+		),
+		"Fine.",
+	]);
+	await as(owner, async (ctx) => {
+		const { read, write } = await held(ctx);
+		assert.match((await until(read.orchestrator, () => true, ctx)).guide, /Questions from agents/);
+		await write.tell({ id: "one", text: "Make both files" }, ctx);
+	});
+	const session = await as(
+		owner,
+		async (ctx) =>
+			(await until((await held(ctx)).read.orchestrator, (now) => now.session !== null, within("its session", ctx)))
+				.session!,
+	);
+	const [plainCard, asks] = await as(owner, async (ctx) =>
+		until(
+			(await held(ctx)).read.cards,
+			(now) => now.length === 2 && now.every((card) => card.stage === "review" && card.summary === "good"),
+			withAbortSignal(AbortSignal.timeout(60_000), ctx),
+		),
+	);
+	assert.equal(plainCard!.responsible?.person, owner.person, "its cards are for who wrote to it first");
+	await as(owner, async (ctx) => {
+		const { read, manage } = await held(ctx);
+		const [run] = await until(read.runs, (now) => now.length === 1, within("the run", ctx));
+		assert.equal(run!.state, "active");
+		const { entries } = await read.card({ card: asks!.id }, ctx);
+		assert.ok(entries.some((each) => each.text === "Blue" && each.author.kind === "agent"));
+		// The question went away with its answer; both reviews still ask a person.
+		const { rows } = await (await ctx.get(RequestInbox, {})).actionablePage({ limit: 10 }, ctx);
+		assert.equal(rows.length, 2);
+		await manage.land({ card: plainCard!.id }, ctx);
+		await manage.land({ card: asks!.id }, ctx);
+		await until(read.runs, (now) => now[0]?.state === "done", within("the end", ctx));
+	});
+	const said = await transcript(session);
+	assert.ok(said.includes("Make both files"));
+	assert.ok(said.includes("The run is over"));
+	assert.equal(sh("cat 1.txt 2.txt"), "good\ngood");
+	assert.equal(sh("git status --porcelain"), "");
+});
+
+it("keeps the orchestrator's powers to it, and stops a run where it is", async () => {
+	await script([turn(`if (mine !== undefined) await tools.bash({ command: "sleep 60" }); return 1;`), "Hm."]);
+	const cards = await as(owner, async (ctx) => {
+		const { read, write, settings } = await held(ctx);
+		await settings.setAtOnce({ atOnce: 1 }, ctx);
+		await settings.setGuide({ guide: "Be bold." }, ctx);
+		await until(read.orchestrator, (now) => now.guide === "Be bold.", within("the guide", ctx));
+		await write.tell({ id: "one", text: "Hello" }, ctx);
+		return write.create({ cards: [plain("A"), plain("B")] }, ctx);
+	});
+	const session = await as(
+		owner,
+		async (ctx) => (await until((await held(ctx)).read.orchestrator, (now) => now.session !== null, ctx)).session!,
+	);
+	const asAgent = async <T>(session: SessionId, fn: (ctx: Root) => Promise<T>) =>
+		(await t.client({ kind: "worker", session }, context)).root(fn, context);
+	const run = await asAgent(session, async (ctx) => {
+		const ref = await ctx.get(BoardKind.contract, { workspace: session, thing: board });
+		const work = withTicks(ref, "work")!;
+		await assert.rejects(work.landFor({ card: cards[0]! }, ctx), /errorAgentsLand/);
+		return work.startRun({ title: "Run", goal: "", cards }, ctx);
+	});
+	const first = await waitCard(cards[0]!, (card) => card.stage === "working" && card.run === "busy", "the first");
+	await asAgent(first.session!, async (ctx) => {
+		const ref = await ctx.get(BoardKind.contract, { workspace: first.session!, thing: board });
+		await assert.rejects(withTicks(ref, "work")!.startRun({ title: "X", goal: "", cards }, ctx), /orchestrator/);
+		await assert.rejects(
+			withTicks(ref, "write")!.requestChanges({ card: cards[1]!, text: "X" }, ctx),
+			/orchestrator/,
+		);
+		await assert.rejects(withTicks(ref, "write")!.tell({ id: "x", text: "X" }, ctx), /errorPeopleOnly/);
+	});
+	await as(owner, async (ctx) => (await held(ctx)).write.stopRun({ run }, ctx));
+	const second = await waitCard(cards[1]!, (card) => !card.autoStart, "the second");
+	assert.equal(second.stage, "backlog");
+	assert.equal((await waitCard(cards[0]!, () => true, "the first")).run, "busy", "agents at work go on");
+});

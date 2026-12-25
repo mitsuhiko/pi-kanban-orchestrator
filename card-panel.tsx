@@ -671,7 +671,7 @@ function Thread({
 					{detail.entries.map((entry) => (
 						<li data-kind={entry.kind} key={entry.id}>
 							<header>
-								<b>{whoOf(entry, card.id, byId, t)}</b>
+								<b>{whoOf(entry, card.id, byId, held.data.orchestrator.session, t)}</b>
 								<time dateTime={new Date(entry.at).toISOString()} title={new Date(entry.at).toLocaleString()}>
 									{ago(entry.at, now, t)}
 								</time>
@@ -702,13 +702,20 @@ function Thread({
 	);
 }
 
-function whoOf(entry: Entry, own: CardId, byId: ReadonlyMap<CardId, Card>, t: ReturnType<typeof useT>): string {
+function whoOf(
+	entry: Entry,
+	own: CardId,
+	byId: ReadonlyMap<CardId, Card>,
+	leads: string | null,
+	t: ReturnType<typeof useT>,
+): string {
 	switch (entry.author.kind) {
 		case "person":
 			return entry.author.name;
 		case "board":
 			return t("byBoard");
 		case "agent": {
+			if (entry.author.session === leads) return t("orchestrator");
 			const card = entry.author.card === undefined ? undefined : byId.get(entry.author.card);
 			return card === undefined || card.id === own ? t("byAgent") : t("byAgentOf", card.number);
 		}

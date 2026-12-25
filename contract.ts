@@ -263,6 +263,30 @@ export const CardSessions = boardPlugin.selection("sessions", {
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
+// ---------------------------------------------------------------- the orchestrator
+
+/** The board's one long session that plans, starts and judges its cards, and what people told it to go by. */
+export const Orchestrator = obj({
+	/** None until someone first writes to it. */
+	session: nullable(SessionId),
+	/** Who first wrote to it: the cards it makes are theirs to answer for. */
+	by: nullable(Someone),
+	/** People's instructions for it, as an AGENTS.md is for a repository. */
+	guide: str({ max: 50_000 }),
+});
+export type Orchestrator = Static<typeof Orchestrator>;
+
+/** A batch of cards worked through towards one goal. The board starts them; the orchestrator hears how each ends. */
+export const Run = obj({
+	id: str(),
+	title: str({ min: 1, max: 200 }),
+	goal: str({ max: 10_000 }),
+	cards: arr(CardId),
+	state: oneOf("active", "done", "stopped"),
+	startedAt: EpochMs,
+});
+export type Run = Static<typeof Run>;
+
 /** How many agents of a board work at once, unless people set another number. */
 export const AT_ONCE = 3;
 export const AT_ONCE_MAX = 50;
@@ -345,13 +369,69 @@ const BoardKindV1 = boardPlugin.thing("board", {
 	input: BoardInput,
 });
 
-/** A board: one per workspace, held by every session below it. Version 2 limits how many of its agents work at once. */
-export const BoardKind = BoardKindV1.evolve((e) =>
+/** Version 2, as 0.2.0 shipped it: limits how many of a board's agents work at once. Never changed. */
+const BoardKindV2 = BoardKindV1.evolve((e) =>
 	e
 		.addState("atOnce", int({ min: 1, max: AT_ONCE_MAX }))
 		.addMethod("setAtOnce", obj({ atOnce: int({ min: 1, max: AT_ONCE_MAX }) }), nul())
 		.changeTick("read", { gives: ["info", "cards", "card", "readFile", "atOnce"] })
 		.changeTick("settings", { gives: ["read", "configure", "setAtOnce"] }),
+);
+
+/** A board: one per workspace, held by every session below it. Version 3 has an orchestrator and its runs. */
+export const BoardKind = BoardKindV2.evolve((e) =>
+	e
+		.addState("orchestrator", Orchestrator)
+		/** Active runs, and the last few that ended. */
+		.addState("runs", arr(Run))
+		/** A person's words for the orchestrator; its session is made with the first. `id`: a retry says it once. */
+		.addMethod("tell", obj({ id: str({ min: 1, max: 60 }), text: Text, files: opt(Files) }), nul())
+		.addMethod("setGuide", obj({ guide: str({ max: 50_000 }) }), nul())
+		.addMethod("stopRun", obj({ run: str() }), nul())
+		// The orchestrator's own.
+		.addMethod(
+			"startRun",
+			obj({
+				title: str({ min: 1, max: 200 }),
+				goal: str({ max: 10_000 }),
+				cards: arr(CardId, { min: 1, max: 500 }),
+			}),
+			str(),
+		)
+		.addMethod("answer", obj({ card: CardId, text: Text }), nul())
+		.addMethod("landFor", obj({ card: CardId }), nul())
+		.changeTick("read", { gives: ["info", "cards", "card", "readFile", "atOnce", "orchestrator", "runs"] })
+		.changeTick("write", {
+			gives: [
+				"read",
+				"create",
+				"change",
+				"move",
+				"start",
+				"comment",
+				"requestChanges",
+				"again",
+				"stop",
+				"upload",
+				"tell",
+				"stopRun",
+			],
+		})
+		.changeTick("settings", { gives: ["read", "configure", "setAtOnce", "setGuide"] })
+		.changeTick("work", {
+			gives: [
+				"read",
+				"progress",
+				"checkReady",
+				"ready",
+				"block",
+				"finish",
+				"agentLand",
+				"startRun",
+				"answer",
+				"landFor",
+			],
+		}),
 );
 export type BoardId = IdOf<typeof BoardKind>;
 export const BoardId = str<BoardId>();

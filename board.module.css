@@ -79,6 +79,8 @@
 .card:focus-visible,
 .railRow:focus-visible,
 .runningRow:focus-visible,
+.lead:focus-visible,
+.example:focus-visible,
 .columnAct:focus-visible,
 .todoRow:focus-visible,
 .liveCard:focus-visible,
@@ -671,6 +673,80 @@
 
 .undo .textButton {
 	color: var(--semantic-color-text-link);
+}
+
+/* The way to the orchestrator: always there, quiet until used. */
+.lead {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 0.375rem;
+	min-block-size: 2rem;
+	padding-inline: 0.75rem;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-primary);
+	border-radius: 999px;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	cursor: pointer;
+}
+
+.lead:hover,
+.lead[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.runs {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+.run {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem 0.75rem;
+	padding: 0.5rem 0.75rem;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+}
+
+.run progress {
+	inline-size: 8rem;
+	accent-color: var(--semantic-color-icon-positive);
+}
+
+.run .textButton {
+	margin-inline-start: auto;
+}
+
+.runTitle {
+	font-weight: var(--semantic-font-weight-ui-selected);
+	overflow-wrap: anywhere;
+}
+
+.examples {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+.example {
+	padding: 0.625rem 0.75rem;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.example:hover {
+	border-color: var(--semantic-color-border-primary);
 }
 
 /* ---------- writing ---------- */
@@ -1348,6 +1424,12 @@ textarea.title:focus {
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	gap: 0.25rem 1.5rem;
 	align-items: start;
+}
+
+/* Roam's folder picker stretches over the nearest positioned box: its own cell, not the whole app. */
+.row > div {
+	position: relative;
+	min-inline-size: 0;
 }
 
 .row p {

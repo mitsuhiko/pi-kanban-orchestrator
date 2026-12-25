@@ -1,3 +1,14 @@
+## [0.3.0]
+
+### Added
+
+- An orchestrator per board: one long session to talk to beside the board, with instructions people write.
+- Runs: batches of cards worked through towards a goal, with their progress above the columns.
+
+### Fixed
+
+- The settings page took every click for the folder picker's.
+
 ## [0.2.0]
 
 ### Added
