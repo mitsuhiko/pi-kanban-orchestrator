@@ -243,6 +243,10 @@ it("works through To do: reviews with pictures, lands, answers, and drags", { ti
 	await browser.wait('document.querySelector("[data-panel] [data-land]") !== null');
 	await browser.wait('document.querySelector("[data-panel] img") !== null');
 	await shot("review");
+	assert.ok((await browser.box('[data-panel] textarea[aria-label="Title"]')).height > 20, "the title shows");
+	const typeface = (selector: string) =>
+		browser.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontFamily`);
+	assert.equal(await typeface('[data-panel] [class*="words"] p'), await typeface("[data-panel] [data-land]"));
 	await browser.click("[data-land]");
 	await waitCards((cards) => cards.some((each) => each.landed !== null && each.job === null), "the landing");
 	assert.equal(sh("cat login.txt"), "fixed");
@@ -348,3 +352,33 @@ it("makes a project with its board, and answers the Inbox, without leaving the a
 	await press("Closed");
 	await browser.wait('document.querySelector("[data-kanban-inbox] [data-request]")?.innerText.includes("Answered")');
 });
+
+it(
+	"queues a whole backlog, shows what runs under its board, and lists the other sessions apart",
+	{
+		timeout: 40_000,
+	},
+	async () => {
+		const { browser } = page;
+		await makeBoard();
+		await create(
+			["one", "two", "three", "four", "five"].map((name) => ({ title: `Dark ${name}`, begin: "backlog" as const })),
+		);
+		await page.open(boardAddress());
+		await press("Queue all");
+		await browser.wait('document.querySelectorAll("[data-running]").length === 3');
+		await browser.wait(has("2 queued"));
+		await browser.wait('document.querySelector("[data-running]").innerText.includes("Trying the new palette")');
+		assert.equal(
+			await browser.evaluate("document.querySelectorAll('[data-column=\"working\"] [data-card]').length"),
+			3,
+		);
+		await shot("queue");
+		await press("Clear the queue");
+		await browser.wait(`!${has("2 queued")}`);
+		await browser.click('a[href*="~sessions"]');
+		await browser.wait('document.querySelector("[data-kanban-sessions]") !== null');
+		await browser.wait(has("Every session belongs to a card."));
+		await shot("sessions");
+	},
+);

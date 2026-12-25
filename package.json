@@ -1,6 +1,6 @@
 {
 	"name": "mitsuhiko-kanbanestrator",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"type": "module",
 	"description": "Pi Roam plugin: run a project from its Kanban board. Every started card gets an agent in a git worktree of its own, and landing it merges and cleans up.",
 	"files": [

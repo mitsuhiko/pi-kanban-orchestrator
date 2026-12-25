@@ -20,7 +20,7 @@ import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./board.module.css";
 import type { BoardHeld } from "./board-hold.ts";
-import { byIdOf, CardMenu, type Run } from "./card-actions.tsx";
+import { byIdOf, CardMenu, isFull, type Run } from "./card-actions.tsx";
 import { ago, shownOf, useT } from "./card-state.ts";
 import { Composer, useDraft } from "./composer.tsx";
 import type { Card, CardDetail, CardId, Entry } from "./contract.ts";
@@ -287,6 +287,17 @@ function Needs({ held, card, detail, run }: { held: BoardHeld; card: Card; detai
 				) : null}
 			</div>
 		);
+	if (card.stage === "backlog" && card.autoStart)
+		return (
+			<div className={styles.buttons}>
+				<Button
+					hierarchy="secondary"
+					onClick={() => run((ctx) => write.change({ card: card.id, change: { autoStart: false } }, ctx))}
+				>
+					{t("unqueue")}
+				</Button>
+			</div>
+		);
 	if (card.stage === "backlog" && card.job === null)
 		return (
 			<div className={styles.buttons}>
@@ -295,7 +306,7 @@ function Needs({ held, card, detail, run }: { held: BoardHeld; card: Card; detai
 					hierarchy="primary"
 					onClick={() => run((ctx) => write.start({ card: card.id }, ctx))}
 				>
-					{t("start")}
+					{t(isFull(held) ? "queue" : "start")}
 				</Button>
 			</div>
 		);

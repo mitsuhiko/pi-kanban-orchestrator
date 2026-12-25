@@ -29,7 +29,7 @@ import {
 import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { BOARD, entry, event, moved, problem } from "./cards.ts";
+import { BOARD, entry, event, moved, problem, queueOf, takesPlace, unblocked } from "./cards.ts";
 import type { BoardId, Card, CardFile, CardId, Job, Problem } from "./contract.ts";
 import { IMAGE_TYPES } from "./contract.ts";
 import { FileBox } from "./files.ts";
@@ -54,7 +54,7 @@ import {
 import { runOn } from "./machine.ts";
 import { CardAgent } from "./own.ts";
 import { boardPlugin } from "./plugin.ts";
-import { assignment, handedBack, REMINDER, unblocked } from "./prompt.ts";
+import { assignment, handedBack, REMINDER } from "./prompt.ts";
 import { BoardStore, type Changed, changeCard, type Store, type StoredBoard, type StoredCard } from "./store.ts";
 
 /** More cards and boards than a Pi holds. */
@@ -144,6 +144,8 @@ class Engine {
 	readonly #reviews = new Map<string, AbortController>();
 	/** Cards being written by a reaction to a change, so one change reacts once. */
 	readonly #reacting = new Set<string>();
+	/** Queued cards told to start whose rows don't show it yet: they count, so no place is given twice. */
+	readonly #starting = new Set<string>();
 
 	constructor(asServer: AsServer, keep: () => MachineKeep, box: FileBox, life: Context) {
 		this.#asServer = asServer;
@@ -182,30 +184,43 @@ class Engine {
 		this.#react();
 	}
 
-	/** Starts what nothing blocks any more, and wakes agents that waited. */
+	/** Wakes agents that waited, and starts queued cards while their boards have room. */
 	#react(): void {
 		const byId = new Map(this.#cards.map((row) => [row.card, row.body]));
+		const rows = new Map(this.#cards.map((row) => [row.card, row]));
+		const byBoard = new Map<BoardId, Card[]>();
 		for (const row of this.#cards) {
 			const { body, inner } = row;
+			if (body.stage !== "backlog" || !body.autoStart) this.#starting.delete(row.card);
+			byBoard.set(row.board, [...(byBoard.get(row.board) ?? []), body]);
 			if (inner.request !== "" && (body.stage !== "review" || body.job !== null)) this.#dropReview(row);
-			if (body.archived || body.job !== null || !unblocked(body, byId)) continue;
-			const board = this.#boards.get(row.board);
-			if (board === undefined || board.config.paused) continue;
-			if (body.stage === "backlog" && body.autoStart && body.worker === "agent" && body.problem === null)
-				this.#once(row, ({ body: now }) =>
+			if (!inner.waiting || body.archived || body.job !== null || body.stage !== "working") continue;
+			if (!unblocked(body, byId) || this.#boards.get(row.board)?.config.paused !== false) continue;
+			this.#once(row, ({ inner: now }) =>
+				now.waiting
+					? { inner: { waiting: false }, entries: [entry(BOARD, "comment", UNBLOCKED, "pending")] }
+					: undefined,
+			);
+		}
+		for (const [board, cards] of byBoard) {
+			const row = this.#boards.get(board);
+			if (row === undefined || row.config.paused) continue;
+			const queue = queueOf(cards, row.statuses).filter((card) => unblocked(card, byId));
+			// One started a moment ago may still show as queued here, and takes its place all the same.
+			const starting = queue.filter((card) => this.#starting.has(card.id)).length;
+			let room = row.atOnce - cards.filter((card) => takesPlace(card, byId)).length - starting;
+			for (const card of queue) {
+				if (room <= 0) break;
+				const at = rows.get(card.id);
+				if (at === undefined || this.#starting.has(card.id) || this.#reacting.has(card.id)) continue;
+				room -= 1;
+				this.#starting.add(card.id);
+				this.#once(at, ({ body: now }) =>
 					now.stage === "backlog" && now.autoStart && now.job === null && !now.archived
-						? { body: { ...moved(now, board.statuses, "working"), autoStart: false, job: newJob("start") } }
+						? { body: { ...moved(now, row.statuses, "working"), autoStart: false, job: newJob("start") } }
 						: undefined,
 				);
-			else if (inner.waiting && body.stage === "working")
-				this.#once(row, ({ inner: now }) =>
-					now.waiting
-						? {
-								inner: { waiting: false },
-								entries: [entry(BOARD, "comment", UNBLOCKED, "pending")],
-							}
-						: undefined,
-				);
+			}
 		}
 	}
 
@@ -235,7 +250,10 @@ class Engine {
 		if (this.#reacting.has(at.card)) return;
 		this.#reacting.add(at.card);
 		void this.#change(at, change)
-			.catch((error: unknown) => this.#report("a card's change", error))
+			.catch((error: unknown) => {
+				this.#starting.delete(at.card);
+				this.#report("a card's change", error);
+			})
 			.finally(() => this.#reacting.delete(at.card));
 	}
 

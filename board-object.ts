@@ -21,8 +21,9 @@ import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { ServerRuntime, SessionAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
-import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor } from "./cards.ts";
+import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor, takesPlace, unblocked } from "./cards.ts";
 import {
+	AT_ONCE,
 	type Author,
 	type BoardId,
 	BoardKind,
@@ -41,7 +42,6 @@ import { BoardFiles, FileBox } from "./files.ts";
 import { type Place, repoOf, workState } from "./git.ts";
 import { runOn } from "./machine.ts";
 import { messages } from "./messages.ts";
-import { unblocked } from "./prompt.ts";
 import { BoardStore, changeCard, firstInner, type StoredBoard, type StoredCard } from "./store.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -222,10 +222,12 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 				);
 			};
 
-			const start = async (card: CardId, ctx: Root): Promise<void> => {
+			/** Starts a card, or queues it where the board has no room; whether it started. */
+			const start = async (card: CardId, ctx: Root): Promise<boolean> => {
 				const [row, all] = await Promise.all([boardNow(ctx), store.cardsNow({ board }, ctx)]);
 				const byId = new Map(all.map((each) => [each.card, each.body]));
-				await change(
+				const room = all.filter((each) => takesPlace(each.body, byId)).length < row.atOnce;
+				const after = await change(
 					card,
 					({ body }) => {
 						// Started already, or on its way: nothing more to do.
@@ -234,6 +236,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						if (body.stage !== "backlog") no("errorStage");
 						if (row.config.paused && body.worker === "agent") no("errorPaused");
 						if (!unblocked(body, byId)) no("errorBlocked");
+						if (body.worker === "agent" && !room) return { body: { autoStart: true, problem: null } };
 						return {
 							body: {
 								...moved(body, row.statuses, "working"),
@@ -245,6 +248,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					},
 					ctx,
 				);
+				return after.body.stage === "working";
 			};
 
 			const landCard = async (card: CardId, by: Author, ctx: Root): Promise<void> => {
@@ -298,6 +302,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						config: rows[0]?.config ?? FIRST_CONFIG,
 						statuses: rows[0]?.statuses ?? [],
 					})),
+				atOnce: () => self.derive([boardRows], ([{ rows }]) => rows[0]?.atOnce ?? AT_ONCE),
 				cards: () =>
 					self.derive([self.liveQuery(store.cards.ofBoard, { board }, { first: 100_000 })], ([{ rows }]) =>
 						rows.map((row) => row.body),
@@ -338,7 +343,8 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						return null;
 					}
 					if (to.stage === "working" && now.body.stage === "backlog") {
-						await start(card, ctx);
+						// Queued: it stays where it is until its turn comes.
+						if (!(await start(card, ctx))) return null;
 					} else if (to.stage !== now.body.stage) {
 						// Back to the backlog only while nothing was started; done is final.
 						if (now.body.stage === "done" || (to.stage === "backlog" && now.body.session !== null))
@@ -537,6 +543,10 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 				setResponsible: async ({ card, mine }, ctx) => {
 					const by = someone(await author(ctx));
 					await change(card, () => ({ body: { responsible: mine ? by : null } }), ctx);
+					return null;
+				},
+				setAtOnce: async ({ atOnce }, ctx) => {
+					await store.setAtOnce({ board, atOnce }, ctx);
 					return null;
 				},
 				configure: async ({ config, location, statuses }, ctx) => {

@@ -129,7 +129,7 @@ const OWN = "Only for the card your session belongs to.";
 
 const INSTRUCTIONS = `A board has four stages: backlog, working, review, done. A started card gets a session of its own whose agent works in a git worktree on a branch; people look at what it offers and land it.
 
-To split up work, make several cards in one create call. Say in each description everything its agent needs: it reads the card, not your conversation. Use blockedBy for real dependencies only (\`#1\` is the first card of the same call); a card starts from what its blockers landed. begin is \`now\`, \`when-unblocked\` or \`backlog\` (a person decides): choose \`now\` only for work you were asked to get done.
+To split up work, make several cards in one create call. Say in each description everything its agent needs: it reads the card, not your conversation. Use blockedBy for real dependencies only (\`#1\` is the first card of the same call); a card starts from what its blockers landed. begin is \`now\`, \`when-unblocked\` or \`backlog\` (a person decides): choose \`now\` only for work you were asked to get done. The board lets only a few agents work at once and queues the rest by itself, so never wait for a place or start cards in portions.
 
 On your own card: progress while you work, attach and ready when it can be landed, block when other cards must be done first, finish when there is nothing to land. Always end by one of ready, block, finish or by asking a person.`;
 
@@ -223,7 +223,7 @@ function edit() {
 function start() {
 	return defineTool({
 		name: "start",
-		description: `Starts a card: an agent of its own begins to work on it (${FROM}; ${CARD_FROM}).`,
+		description: `Starts a card: an agent of its own begins to work on it, or the card is queued until the board has room (it limits how many work at once) (${FROM}; ${CARD_FROM}).`,
 		parameters: obj(oneCard),
 		structuredOutputSchema: obj({}),
 		execute: async ({ board: id, card: which }, _api, context) => {

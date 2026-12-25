@@ -7,11 +7,11 @@ import { ErrorLine, SettingsIcon, useAction, useMessages, useNarrowViewport } fr
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./board.module.css";
 import type { BoardHeld } from "./board-hold.ts";
-import { byIdOf, CardMenu, mayMove, type Run } from "./card-actions.tsx";
+import { byIdOf, CardMenu, isFull, mayMove, type Run } from "./card-actions.tsx";
 import { shownOf, titled } from "./card-state.ts";
-import { inColumn, orderFor } from "./cards.ts";
+import { inColumn, orderFor, queueOf } from "./cards.ts";
 import { Composer, useDraft } from "./composer.tsx";
-import { type Card, type CardId, STAGES, type Status } from "./contract.ts";
+import { AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { Picture } from "./pictures.tsx";
 
@@ -99,6 +99,7 @@ export function BoardScreen({ held, workspace, board, name, open, onOpen, onSett
 			});
 	};
 
+	const firstWorking = statuses.find((status) => status.stage === "working")?.id;
 	const dragged = drag === undefined ? undefined : byId.get(drag.card);
 	const put = cards.filter((card) => card.archived);
 	const shownTab = statuses.some((status) => status.id === tab)
@@ -203,6 +204,12 @@ export function BoardScreen({ held, workspace, board, name, open, onOpen, onSett
 									<span className={styles.stageDot} data-stage={status.stage} />
 									{status.name}
 									<span className={styles.quiet}>{mine.length}</span>
+									{drag !== undefined || held.can.write === undefined ? null : status.stage === "backlog" ? (
+										<QueueAll cards={mine} held={held} onDone={setUndo} run={run} />
+									) : null}
+									{status.stage === "working" && status.id === firstWorking ? (
+										<AtOnce held={held} run={run} />
+									) : null}
 									{target && dragged !== undefined && dragged.stage !== status.stage ? (
 										<span className={styles.dropHint}>
 											{status.stage === "done"
@@ -290,6 +297,70 @@ export function BoardScreen({ held, workspace, board, name, open, onOpen, onSett
 				</div>
 			)}
 		</div>
+	);
+}
+
+/** Puts a column's cards in the queue, or takes them out again: the board does the waiting. */
+function QueueAll({
+	held,
+	cards,
+	run,
+	onDone,
+}: {
+	held: BoardHeld;
+	cards: readonly Card[];
+	run: Run;
+	onDone: (undo: Undo) => void;
+}) {
+	const { t } = useMessages(messages);
+	const write = held.can.write;
+	const queued = queueOf(cards, held.data.info.statuses);
+	const free = cards.filter((card) => card.worker === "agent" && !card.autoStart && card.job === null);
+	const set = (which: readonly Card[], autoStart: boolean) => async (ctx: Parameters<Undo["back"]>[0]) => {
+		// In order, so the first of them starts first.
+		for (const card of which) await write?.change({ card: card.id, change: { autoStart } }, ctx);
+	};
+	if (write === undefined || (queued.length === 0 && free.length < 2)) return null;
+	const all = queued.length === 0;
+	const which = all ? free : queued;
+	return (
+		<button
+			className={styles.columnAct}
+			onClick={() => {
+				run(set(which, all));
+				onDone({ text: t(all ? "didQueue" : "didClear", which.length), back: set(which, !all) });
+			}}
+			title={all ? t("queueAllTitle") : t("queuedCount", queued.length)}
+			type="button"
+		>
+			{t(all ? "queueAll" : "clearQueue")}
+		</button>
+	);
+}
+
+/** How many agents work at once, changed right where it shows. */
+function AtOnce({ held, run }: { held: BoardHeld; run: Run }) {
+	const { t } = useMessages(messages);
+	const { atOnce } = held.data;
+	const edit = held.can.settings;
+	if (edit === undefined) return <span className={styles.columnAct}>{t("atMost", atOnce)}</span>;
+	const choices = [...new Set([1, 2, 3, 4, 5, 6, 8, 10, 15, 20, atOnce])].filter((n) => n <= AT_ONCE_MAX);
+	return (
+		<select
+			aria-label={t("atOnce")}
+			className={styles.columnAct}
+			onChange={(event) => run((ctx) => edit.setAtOnce({ atOnce: Number(event.target.value) }, ctx))}
+			title={t("atOnceHelp")}
+			value={atOnce}
+		>
+			{choices
+				.sort((a, b) => a - b)
+				.map((n) => (
+					<option key={n} value={n}>
+						{t("atMost", n)}
+					</option>
+				))}
+		</select>
 	);
 }
 
@@ -467,7 +538,7 @@ const Tile = memo(function Tile({
 						}}
 						type="button"
 					>
-						{t("startShort")}
+						{t(card.worker === "agent" && isFull(held) ? "queue" : "startShort")}
 					</button>
 				) : null}
 			</div>

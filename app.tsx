@@ -11,6 +11,7 @@ import {
 	type AppProps,
 	ArrowBackIcon,
 	ErrorLine,
+	ForumIcon,
 	HostedView,
 	homePath,
 	InboxIcon,
@@ -30,7 +31,6 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AddBoardContext, useAddBoard, useAdding } from "./add-board.tsx";
 import styles from "./board.module.css";
@@ -40,7 +40,7 @@ import { type Boards, type Found, useBoards } from "./boards.tsx";
 import { byIdOf } from "./card-actions.tsx";
 import { CardPanel } from "./card-panel.tsx";
 import { ago, shownOf, useT } from "./card-state.ts";
-import { inColumn, markOf, todoOf } from "./cards.ts";
+import { inColumn, markOf, queueOf, todoOf } from "./cards.ts";
 import { BoardApp, BoardKind, type Card, type CardId, CardSessions, STAGES } from "./contract.ts";
 import { InboxScreen, useInboxCount } from "./inbox-view.tsx";
 import { BoardSettings } from "./settings-view.tsx";
@@ -51,6 +51,7 @@ export type AppRoute =
 	| { readonly kind: "card"; readonly card: CardId }
 	| { readonly kind: "settings" }
 	| { readonly kind: "all" }
+	| { readonly kind: "sessions" }
 	| { readonly kind: "inbox"; readonly request?: RequestId };
 
 const MAIN: AppRoute = { kind: "main" };
@@ -62,6 +63,7 @@ export const appRoute: RouteShape<AppRoute> = {
 			return { value: { kind: "card", card: second }, inner: [] };
 		if (first === "~settings" && segments.length === 1) return { value: { kind: "settings" }, inner: [] };
 		if (first === "~all" && segments.length === 1) return { value: { kind: "all" }, inner: [] };
+		if (first === "~sessions" && segments.length === 1) return { value: { kind: "sessions" }, inner: [] };
 		if (first === "~inbox" && segments.length <= 2)
 			return {
 				value: second === undefined ? { kind: "inbox" } : { kind: "inbox", request: second as RequestId },
@@ -79,6 +81,8 @@ export const appRoute: RouteShape<AppRoute> = {
 				return ["~settings"];
 			case "all":
 				return ["~all"];
+			case "sessions":
+				return ["~sessions"];
 			case "inbox":
 				return value.request === undefined ? ["~inbox"] : ["~inbox", value.request];
 		}
@@ -103,9 +107,9 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 	const rail = (
 		<Rail
 			all={all}
+			card={route.value.kind === "card" ? route.value.card : undefined}
 			focus={focus?.kind === "thing" ? focus.thing : focus?.kind === "workspace" ? focus.workspace : undefined}
 			home={focus === null ? route.value.kind : undefined}
-			root={root ?? PI_WORKSPACE}
 		/>
 	);
 	return (
@@ -140,6 +144,8 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 					{focus === null ? (
 						route.value.kind === "all" ? (
 							<Overview all={all} />
+						) : route.value.kind === "sessions" ? (
+							<Sessions all={all} root={root ?? PI_WORKSPACE} />
 						) : route.value.kind === "inbox" ? (
 							<InboxScreen
 								all={all}
@@ -176,6 +182,26 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 	);
 }
 
+/** The time, moving on every half minute, so "2 min" stays true. */
+function useNow(): number {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 30_000);
+		return () => clearInterval(timer);
+	}, []);
+	return now;
+}
+
+/** The cards something happens on by itself, the longest in Working first. */
+function runningOf(cards: readonly Card[]): Card[] {
+	return cards
+		.filter(
+			(card) =>
+				!card.archived && card.problem === null && !card.asking && (card.run === "busy" || card.job !== null),
+		)
+		.sort((a, b) => a.number - b.number);
+}
+
 /** The reader's id; `""` until it is known. */
 function useMyId(): string {
 	const me = useMe();
@@ -186,20 +212,20 @@ function useMyId(): string {
 
 function Rail({
 	all,
+	card,
 	focus,
 	home,
-	root,
 }: {
 	all: Boards;
+	card: CardId | undefined;
 	focus: string | undefined;
 	home: AppRoute["kind"] | undefined;
-	root: WorkspaceId;
 }) {
 	const t = useT();
 	const links = useLinks();
 	const me = useMyId();
 	const todo = all.boards.reduce((sum, board) => sum + todoOf(board.held.data.cards, me).length, 0);
-	const [sessions, setSessions] = useState(false);
+	const now = useNow();
 	return (
 		<nav aria-label={t("rail")} className={styles.rail}>
 			<a
@@ -223,38 +249,56 @@ function Rail({
 			<h2 className={styles.railHead}>{t("boards")}</h2>
 			{all.boards.map((board) => {
 				const cards = board.held.data.cards;
-				const running = cards.filter((card) => card.run === "busy" && !card.archived).length;
+				const byId = byIdOf(board.held);
+				const running = runningOf(cards);
+				const queued = queueOf(cards, board.held.data.info.statuses).length;
 				const needs = todoOf(cards, me).length;
+				const target = { kind: "thing", workspace: board.workspace, thing: board.thing } as const;
 				return (
-					<a
-						aria-current={focus === board.thing || focus === board.workspace ? "page" : undefined}
-						className={styles.railRow}
-						href={links.href(
-							{ kind: "thing", workspace: board.workspace, thing: board.thing },
-							{ kind: "piece", piece: [] },
-						)}
-						key={board.thing}
-						title={t("boardCounts", running, needs)}
-					>
-						<span className={styles.grow}>{board.place}</span>
-						{running === 0 ? null : (
-							<span aria-hidden className={styles.live}>
-								{running}
-							</span>
-						)}
-						{needs === 0 ? null : <span className={styles.count}>{needs}</span>}
-					</a>
+					<div key={board.thing}>
+						<a
+							aria-current={
+								card === undefined && (focus === board.thing || focus === board.workspace) ? "page" : undefined
+							}
+							className={styles.railRow}
+							href={links.href(target, { kind: "piece", piece: [] })}
+							title={t("boardCounts", running.length, needs)}
+						>
+							<span className={styles.grow}>{board.place}</span>
+							{needs === 0 ? null : <span className={styles.count}>{needs}</span>}
+						</a>
+						{running.map((each) => (
+							<a
+								aria-current={card === each.id ? "page" : undefined}
+								className={styles.runningRow}
+								data-running={each.id}
+								href={links.href(target, { kind: "piece", piece: ["~card", each.id] })}
+								key={each.id}
+								title={each.title}
+							>
+								<span aria-hidden className={each.run === "busy" ? styles.liveDot : styles.spinner} />
+								<span className={styles.runningTitle}>
+									#{each.number} {each.title}
+								</span>
+								<span className={styles.runningTime}>{ago(each.changedAt, now, t)}</span>
+								<span className={styles.runningLine}>{shownOf(each, byId, t).line || t("working")}</span>
+							</a>
+						))}
+						{queued === 0 ? null : <p className={styles.queuedLine}>{t("queuedCount", queued)}</p>}
+					</div>
 				);
 			})}
 			<AddBoardRow />
-			<details
-				className={styles.railSessions}
-				onToggle={(event) => setSessions(event.currentTarget.open)}
-				open={sessions}
+			<span className={styles.grow} />
+			<a
+				aria-current={home === "sessions" ? "page" : undefined}
+				className={styles.railRow}
+				data-quiet=""
+				href={homePath(["~sessions"], BoardApp)}
 			>
-				<summary>{t("sessions")}</summary>
-				{sessions ? <SessionList focus={focus} root={root} /> : null}
-			</details>
+				<ForumIcon />
+				<span className={styles.grow}>{t("otherSessions")}</span>
+			</a>
 		</nav>
 	);
 }
@@ -294,38 +338,45 @@ function AddBoardButton() {
 	);
 }
 
-function SessionList({ root, focus }: { root: WorkspaceId; focus: string | undefined }) {
+/** The sessions of Pi that no card has, to look something up: the board shows the others. */
+function Sessions({ all, root }: { all: Boards; root: WorkspaceId }) {
 	const t = useT();
 	const links = useLinks();
 	const list = useSelection(CardSessions, { workspace: root });
 	const action = useAction(undefined);
+	const now = useNow();
 	const [text, setText] = useState("");
-	if (list.kind !== "ready") return list.kind === "failed" ? <ErrorLine text={list.error} /> : null;
+	const mine = useMemo(
+		() => new Set(all.boards.flatMap((board) => board.held.data.cards.map((card) => card.session as string | null))),
+		[all],
+	);
+	const placeOf = useMemo(() => new Map(all.boards.map((board) => [board.workspace, board.place])), [all]);
+	if (list.kind === "failed") return <ErrorLine text={list.error} />;
+	if (list.kind !== "ready") return null;
 	const wanted = text.trim().toLowerCase();
-	const rows = list.rows.filter((row) => row.name.toLowerCase().includes(wanted));
+	const rows = list.rows.filter((row) => !mine.has(row.row) && row.name.toLowerCase().includes(wanted));
 	return (
-		<>
-			{list.rows.length < 8 ? null : (
-				<input
-					aria-label={t("sessions")}
-					className={styles.field}
-					onChange={(event) => setText(event.target.value)}
-					type="search"
-					value={text}
-				/>
-			)}
-			{rows.map((row) => (
-				<a
-					aria-current={focus === row.row ? "page" : undefined}
-					className={styles.railRow}
-					data-nested=""
-					href={links.href({ kind: "workspace", workspace: row.row })}
-					key={row.row}
-				>
-					<span className={styles.grow}>{row.name}</span>
-					{row.attention === "working" ? <SessionMark status="working" /> : null}
-				</a>
-			))}
+		<div className={styles.todoList} data-kanban-sessions="">
+			<h1>{t("otherSessions")}</h1>
+			<p className={styles.quiet}>{t("otherSessionsMore")}</p>
+			<SearchField label={t("searchSessions")} onChange={setText} value={text} />
+			{rows.length === 0 && wanted === "" ? <p className={styles.empty}>{t("noSessions")}</p> : null}
+			<ol>
+				{rows.map((row) => (
+					<li key={row.row}>
+						<a className={styles.todoRow} href={links.href({ kind: "workspace", workspace: row.row })}>
+							<span className={styles.todoHead}>
+								{row.attention === "working" ? <span aria-hidden className={styles.liveDot} /> : null}
+								<b className={styles.grow}>{row.name}</b>
+								<span className={styles.quiet}>{ago(row.touchedAt, now, t)}</span>
+							</span>
+							{placeOf.get(row.parent) === undefined ? null : (
+								<span className={styles.quiet}>{placeOf.get(row.parent)}</span>
+							)}
+						</a>
+					</li>
+				))}
+			</ol>
 			{list.moreAfter ? (
 				<button
 					className={styles.textButton}
@@ -335,7 +386,20 @@ function SessionList({ root, focus }: { root: WorkspaceId; focus: string | undef
 					{t("moreSessions")}
 				</button>
 			) : null}
-		</>
+		</div>
+	);
+}
+
+function SearchField({ label, value, onChange }: { label: string; value: string; onChange: (text: string) => void }) {
+	return (
+		<input
+			aria-label={label}
+			className={styles.field}
+			onChange={(event) => onChange(event.target.value)}
+			placeholder={label}
+			type="search"
+			value={value}
+		/>
 	);
 }
 

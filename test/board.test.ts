@@ -358,3 +358,61 @@ it("goes on where it was after a restart, in the middle of a start and of a land
 	assert.equal(sh("git log --format=%s"), "Card\nfirst");
 	assert.ok(!existsSync(offered.worktree));
 });
+
+it("starts as many as the board allows, in the order people chose, and the next when one gives its place up", async () => {
+	await script([
+		turn(
+			`if (mine.title === "Asks") { await tools.pi__things__workspace__ask({ question: "Which?" }); return 1; }
+await tools.bash({ command: "until test -e " + ${JSON.stringify(folder)} + "/go-" + mine.number + "; do sleep 0.1; done" });
+await ${NS}finish({ board, card: mine.id, summary: "Done" }); return 1;`,
+		),
+		"Over.",
+	]);
+	const working = (cards: readonly Card[]) =>
+		cards.filter((card) => card.stage === "working").map((card) => card.number);
+	const waitBoard = (test: (cards: readonly Card[]) => boolean, what: string) =>
+		as(owner, async (ctx) => until((await held(ctx)).read.cards, test, within(what, ctx)));
+	const [a, b, c, d] = await as(owner, async (ctx) => {
+		const { read, write, settings } = await held(ctx);
+		assert.equal(await until(read.atOnce, () => true, ctx), 3);
+		await settings.setAtOnce({ atOnce: 1 }, ctx);
+		await until(read.atOnce, (now) => now === 1, within("the limit", ctx));
+		return write.create({ cards: [plain("A"), plain("B"), plain("Asks"), plain("D")] }, ctx);
+	});
+	await as(owner, async (ctx) => {
+		const { write } = await held(ctx);
+		await write.start({ card: a! }, ctx);
+		// No room: queued where it stands. The order in the column decides, not who was queued first.
+		await write.start({ card: d! }, ctx);
+		await write.move({ card: b!, status: "working", before: "" }, ctx);
+		await write.change({ card: c!, change: { autoStart: true } }, ctx);
+	});
+	const full = await waitBoard((cards) => cards.filter((card) => card.autoStart).length === 3, "three queued");
+	assert.deepEqual(working(full), [1]);
+	assert.ok(full.every((card) => card.number === 1 || card.stage === "backlog"));
+	// Watched all along: never more than one at work.
+	let most = 0;
+	const watching = new AbortController();
+	const watched = as(owner, async (ctx) => {
+		const { read } = await held(ctx);
+		await until(
+			read.cards,
+			(cards) => {
+				most = Math.max(most, cards.filter((card) => card.stage === "working" && !card.asking).length);
+				return false;
+			},
+			withAbortSignal(watching.signal, ctx),
+		).catch(() => undefined);
+	});
+	sh("touch go-1");
+	await waitCard(b!, (card) => card.stage === "working", "the next in order");
+	sh("touch go-2");
+	// The one that asks gives its place to the last.
+	await waitCard(d!, (card) => card.stage === "working", "the last");
+	assert.equal((await waitCard(c!, (card) => card.asking, "the question")).stage, "working");
+	sh("touch go-4");
+	await waitCard(d!, (card) => card.stage === "done", "the end");
+	watching.abort();
+	await watched;
+	assert.equal(most, 1);
+});

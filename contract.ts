@@ -14,6 +14,7 @@ import {
 	int,
 	lit,
 	method,
+	nul,
 	nullable,
 	num,
 	obj,
@@ -148,7 +149,7 @@ export const Card = obj({
 	/** Who works on it: an agent, or this person. */
 	worker: union([lit("agent"), Someone]),
 	blockedBy: arr(CardId),
-	/** Starts by itself once nothing blocks it. */
+	/** In the queue: starts by itself once nothing blocks it and the board has room for another agent. */
 	autoStart: bool(),
 	/** The card whose agent made this one. */
 	createdFrom: nullable(CardId),
@@ -262,8 +263,12 @@ export const CardSessions = boardPlugin.selection("sessions", {
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
-/** A board: one per workspace, held by every session below it. */
-export const BoardKind = boardPlugin.thing("board", {
+/** How many agents of a board work at once, unless people set another number. */
+export const AT_ONCE = 3;
+export const AT_ONCE_MAX = 50;
+
+/** Version 1 of `BoardKind`, as 0.1.0 shipped it: never changed, stores and holders of it exist. */
+const BoardKindV1 = boardPlugin.thing("board", {
 	version: 1,
 	make: { atLeast: editor },
 	state: { info: BoardInfo, cards: arr(Card) },
@@ -339,6 +344,15 @@ export const BoardKind = boardPlugin.thing("board", {
 	},
 	input: BoardInput,
 });
+
+/** A board: one per workspace, held by every session below it. Version 2 limits how many of its agents work at once. */
+export const BoardKind = BoardKindV1.evolve((e) =>
+	e
+		.addState("atOnce", int({ min: 1, max: AT_ONCE_MAX }))
+		.addMethod("setAtOnce", obj({ atOnce: int({ min: 1, max: AT_ONCE_MAX }) }), nul())
+		.changeTick("read", { gives: ["info", "cards", "card", "readFile", "atOnce"] })
+		.changeTick("settings", { gives: ["read", "configure", "setAtOnce"] }),
+);
 export type BoardId = IdOf<typeof BoardKind>;
 export const BoardId = str<BoardId>();
 

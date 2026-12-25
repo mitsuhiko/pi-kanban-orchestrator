@@ -17,7 +17,7 @@ import { type ReactNode, useId, useState } from "react";
 import styles from "./board.module.css";
 import type { BoardHeld } from "./board-hold.ts";
 import { useT } from "./card-state.ts";
-import { type BoardInput, type Config, STAGES, type Status } from "./contract.ts";
+import { AT_ONCE_MAX, type BoardInput, type Config, STAGES, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 export function BoardMake({ workspace, onState, blocked }: MakeProps<BoardInput>) {
@@ -108,6 +108,20 @@ export function BoardSettings({ workspace, held }: { workspace: WorkspaceId; hel
 								})}
 						value={location}
 						workspace={workspace}
+					/>
+				)}
+			</Row>
+			<Row help={t("atOnceHelp")} label={t("atOnce")}>
+				{(id) => (
+					<Text
+						disabled={off}
+						id={id}
+						onDone={(text) => {
+							const atOnce = Math.min(AT_ONCE_MAX, Math.max(1, Math.round(Number(text))));
+							if (edit !== undefined && Number.isFinite(atOnce))
+								void action.overlap((ctx) => edit.setAtOnce({ atOnce }, ctx));
+						}}
+						value={String(held.data.atOnce)}
 					/>
 				)}
 			</Row>

@@ -86,6 +86,45 @@ export function newCard(
 	};
 }
 
+/** Whether every card this one waits for is done. */
+export function unblocked(card: Card, byId: ReadonlyMap<CardId, Card>): boolean {
+	return card.blockedBy.every((id) => byId.get(id)?.stage === "done");
+}
+
+/**
+ * Whether the card's agent takes one of the board's places: it works or is about to. One that waits, for a person or
+ * for other cards, gives its place to the next; going on, it may put the board above its number for a while.
+ */
+export function takesPlace(card: Card, byId: ReadonlyMap<CardId, Card>): boolean {
+	return (
+		card.stage === "working" &&
+		card.worker === "agent" &&
+		!card.archived &&
+		!card.asking &&
+		card.problem === null &&
+		unblocked(card, byId)
+	);
+}
+
+/** The cards waiting for a place, in the order they start: as people ordered them, column by column. */
+export function queueOf(cards: readonly Card[], statuses: readonly Status[]): Card[] {
+	const column = new Map(statuses.map((status, index) => [status.id, index]));
+	return cards
+		.filter(
+			(card) =>
+				card.stage === "backlog" &&
+				card.autoStart &&
+				card.worker === "agent" &&
+				!card.archived &&
+				card.job === null &&
+				card.problem === null,
+		)
+		.sort(
+			(a, b) =>
+				(column.get(a.status) ?? 0) - (column.get(b.status) ?? 0) || a.order - b.order || a.number - b.number,
+		);
+}
+
 /** Whether any card would wait for itself, through others. */
 export function hasCycle(waits: ReadonlyMap<CardId, readonly CardId[]>): boolean {
 	const state = new Map<CardId, "open" | "clear">();
@@ -121,7 +160,17 @@ export function problem(kind: Problem["kind"], text: string): Problem {
 }
 
 /** The one state a card shows, the most urgent first. */
-export type Mark = "failed" | "asking" | "stalled" | "stopped" | "review" | "working" | "blocked" | "running" | "none";
+export type Mark =
+	| "failed"
+	| "asking"
+	| "stalled"
+	| "stopped"
+	| "review"
+	| "working"
+	| "blocked"
+	| "queued"
+	| "running"
+	| "none";
 
 export function markOf(card: Card, byId: ReadonlyMap<CardId, Card>): Mark {
 	if (card.archived) return "none";
@@ -134,6 +183,7 @@ export function markOf(card: Card, byId: ReadonlyMap<CardId, Card>): Mark {
 	if (card.stage === "review") return "review";
 	if (card.run === "busy") return "running";
 	if (card.stage !== "done" && card.blockedBy.some((id) => byId.get(id)?.stage !== "done")) return "blocked";
+	if (card.stage === "backlog" && card.autoStart) return "queued";
 	return "none";
 }
 

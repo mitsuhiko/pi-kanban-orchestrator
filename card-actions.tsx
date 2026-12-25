@@ -5,7 +5,7 @@ import { IconButton } from "@earendil-works/elanor-react";
 import type { Context, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Menu, MoreHorizIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { BoardHeld } from "./board-hold.ts";
-import { inColumn, markOf } from "./cards.ts";
+import { inColumn, markOf, takesPlace } from "./cards.ts";
 import type { Card, CardId, Status } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -28,6 +28,12 @@ export function mayMove(card: Card, to: Status, held: BoardHeld): boolean {
 		case "backlog":
 			return card.stage !== "done" && card.session === null;
 	}
+}
+
+/** Whether every place of the board is taken: a card started now is queued. */
+export function isFull(held: BoardHeld): boolean {
+	const byId = byIdOf(held);
+	return held.data.cards.filter((card) => takesPlace(card, byId)).length >= held.data.atOnce;
 }
 
 const maps = new WeakMap<readonly Card[], ReadonlyMap<CardId, Card>>();
@@ -68,8 +74,14 @@ export function CardMenu({
 	const items: { key: string; label: string; act: () => void }[] = [];
 	const add = (key: string, label: string, act: () => void) => items.push({ key, label, act });
 	if (write !== undefined && !card.archived) {
-		if (card.stage === "backlog" && mark !== "blocked" && card.job === null)
-			add("start", t("start"), () => run((ctx) => write.start({ card: card.id }, ctx)));
+		if (card.autoStart && card.stage === "backlog")
+			add("unqueue", t("unqueue"), () =>
+				run((ctx) => write.change({ card: card.id, change: { autoStart: false } }, ctx)),
+			);
+		else if (card.stage === "backlog" && mark !== "blocked" && card.job === null)
+			add("start", t(card.worker === "agent" && isFull(held) ? "queue" : "start"), () =>
+				run((ctx) => write.start({ card: card.id }, ctx)),
+			);
 		if (card.stage === "backlog" && mark === "blocked" && card.worker === "agent" && !card.autoStart)
 			add("later", t("startLater"), () =>
 				run((ctx) => write.change({ card: card.id, change: { autoStart: true } }, ctx)),

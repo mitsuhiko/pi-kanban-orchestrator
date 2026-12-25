@@ -10,6 +10,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -28,7 +29,18 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Location } from "@earendil-works/pi-roam/v1/harness";
-import { BoardId, Card, CardFile, CardId, Config, Entry, FIRST_CONFIG, FIRST_STATUSES, Status } from "./contract.ts";
+import {
+	AT_ONCE,
+	BoardId,
+	Card,
+	CardFile,
+	CardId,
+	Config,
+	Entry,
+	FIRST_CONFIG,
+	FIRST_STATUSES,
+	Status,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { boardPlugin } from "./plugin.ts";
 
@@ -76,6 +88,8 @@ export const StoredBoard = obj({
 	config: Config,
 	statuses: arr(Status),
 	numbered: int(),
+	/** How many of its agents work at once. */
+	atOnce: int(),
 });
 export type StoredBoard = Static<typeof StoredBoard>;
 
@@ -89,7 +103,7 @@ export type StoredFile = Static<typeof StoredFile>;
 const oneCard = { board: BoardId, card: CardId };
 
 export const BoardStore = boardPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		boards: queries(StoredBoard, { all: obj({}), one: obj({ board: BoardId }) }),
@@ -103,6 +117,7 @@ export const BoardStore = boardPlugin.local("store", {
 		),
 		board: method(obj({ board: BoardId }), nullable(StoredBoard)),
 		putBoard: method(StoredBoard),
+		setAtOnce: method(obj({ board: BoardId, atOnce: int() })),
 		removeBoard: method(obj({ board: BoardId }), arr(str())),
 
 		card: method(obj(oneCard), nullable(StoredCard)),
@@ -127,7 +142,8 @@ export const BoardStore = boardPlugin.local("store", {
 });
 export type Store = Reference<typeof BoardStore>;
 
-const Boards = boardPlugin.table("boards", {
+/** Version 1, as 0.1.0 stored it: never changed. */
+const BoardsV1 = boardPlugin.table("boards", {
 	version: 1,
 	columns: {
 		board: BoardId,
@@ -140,6 +156,8 @@ const Boards = boardPlugin.table("boards", {
 	},
 	key: ["board"],
 });
+
+const Boards = evolveTable(BoardsV1, (t) => t.add("atOnce", int({ default: AT_ONCE })));
 
 const Cards = boardPlugin.table("cards", {
 	version: 1,
@@ -188,7 +206,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				boards,
 				{
 					map: (row) => row,
-					reads: ["board", "workspace", "owner", "location", "config", "statuses", "numbered"],
+					reads: ["board", "workspace", "owner", "location", "config", "statuses", "numbered", "atOnce"],
 				},
 				{
 					all: (_args: Record<string, never>) => query(Boards),
@@ -230,15 +248,21 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						config: FIRST_CONFIG,
 						statuses: [...FIRST_STATUSES],
 						numbered: 0,
+						atOnce: AT_ONCE,
 					});
 					return true;
 				}, ctx),
 			board: ({ board }, ctx) => self.tx(async (tx) => (await tx.get(boards, { board })) ?? null, ctx),
 			putBoard: (row, ctx) =>
 				self.tx(async (tx) => {
-					// Only a board that is still there, and never its numbering (`addCards` owns it).
-					const { numbered: _numbered, board, ...rest } = row;
+					// Only a board that is still there, and never its numbering (`addCards` owns it) or its limit (`setAtOnce`).
+					const { numbered: _numbered, atOnce: _atOnce, board, ...rest } = row;
 					if ((await tx.get(boards, { board })) !== undefined) tx.update(boards, { board }, rest);
+					return null;
+				}, ctx),
+			setAtOnce: ({ board, atOnce }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(boards, { board })) !== undefined) tx.update(boards, { board }, { atOnce });
 					return null;
 				}, ctx),
 			removeBoard: ({ board }, ctx) =>

@@ -1,7 +1,7 @@
 // What agents read: the assignment a card's session starts with, and the section that says, in every request, which card
 // it is on and where that stands. Words of people and other agents are escaped, so they can't pass for the board's own.
 
-import type { Card, CardId, Entry } from "./contract.ts";
+import type { Card, Entry } from "./contract.ts";
 
 /** Text safe inside an element or a double-quoted attribute. */
 export function escaped(text: string): string {
@@ -93,8 +93,3 @@ export function handedBack(why: "conflict" | "checks" | "dirty", base: string, t
 }
 
 export const REMINDER = `You stopped, but the card still says you are working. If you are finished, use \`${TOOLS}__ready\` (or \`${TOOLS}__finish\` if there is nothing to land). If you need something, ask a person with \`pi__things__workspace__ask\` or use \`${TOOLS}__block\`. Otherwise go on.`;
-
-/** Whether every card of `blockedBy` is done, given the board's cards. */
-export function unblocked(card: Card, byId: ReadonlyMap<CardId, Card>): boolean {
-	return card.blockedBy.every((id) => byId.get(id)?.stage === "done");
-}

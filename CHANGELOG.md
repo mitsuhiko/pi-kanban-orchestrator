@@ -1,3 +1,19 @@
+## [0.2.0]
+
+### Added
+
+- A limit on how many agents of a board work at once (three unless changed), and a queue that starts the next by itself.
+- The sidebar shows what each board's agents are doing.
+
+### Changed
+
+- The list of every session in Pi became a page of its own with the sessions of no card.
+
+### Fixed
+
+- Descriptions and comments use the app's typeface.
+- A card's title no longer disappears when its panel is taller than the window.
+
 ## [0.1.0]
 
 ### Added

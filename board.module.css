@@ -78,6 +78,8 @@
 .textButton:focus-visible,
 .card:focus-visible,
 .railRow:focus-visible,
+.runningRow:focus-visible,
+.columnAct:focus-visible,
 .todoRow:focus-visible,
 .liveCard:focus-visible,
 .picture:focus-visible {
@@ -145,27 +147,70 @@
 	font-weight: var(--semantic-font-weight-ui-selected);
 }
 
-.railHead,
-.railSessions summary {
+.railHead {
 	margin: var(--semantic-dimension-space-padding-large) 0 var(--semantic-dimension-space-padding-xx-small);
 	padding-inline: var(--semantic-dimension-space-padding-small);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
-	cursor: default;
 }
 
-.railSessions summary {
-	cursor: pointer;
+.railRow[data-quiet] {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
 }
 
-.railSessions,
-.railSessions[open] {
-	display: flex;
-	flex-direction: column;
+/* A card at work under its board: what it is, and what it is doing. */
+.runningRow {
+	display: grid;
+	grid-template-columns: 0.75rem minmax(0, 1fr) auto;
+	gap: 0 0.5rem;
+	align-items: center;
+	padding: 0.25rem var(--semantic-dimension-space-padding-small) 0.25rem 1rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-decoration: none;
 }
 
-.count,
-.live {
+.runningRow:hover,
+.runningRow[aria-current] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.runningTitle,
+.runningLine {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.runningLine {
+	grid-column: 2 / -1;
+}
+
+.runningLine,
+.runningTime,
+.queuedLine {
+	color: var(--semantic-color-text-secondary);
+}
+
+.queuedLine {
+	margin: 0;
+	padding: 0.125rem 0 0.375rem 2.25rem;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.liveDot {
+	flex: none;
+	justify-self: center;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-positive);
+	animation: breathe 2s ease-in-out infinite;
+}
+
+.count {
 	flex: none;
 	min-inline-size: 1.25rem;
 	padding-inline: 0.375rem;
@@ -178,17 +223,6 @@
 .count {
 	background: var(--semantic-color-background-fill-secondary-information);
 	color: var(--semantic-color-text-primary);
-}
-
-.live::before {
-	display: inline-block;
-	inline-size: 0.4rem;
-	block-size: 0.4rem;
-	margin-inline-end: 0.25rem;
-	border-radius: 50%;
-	background: var(--semantic-color-icon-positive);
-	content: "";
-	vertical-align: middle;
 }
 
 .drawer {
@@ -297,6 +331,21 @@
 	margin-inline-start: auto;
 	color: var(--semantic-color-text-link);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+.columnAct {
+	margin-inline-start: auto;
+	padding: 0;
+	border: none;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: normal;
+	cursor: pointer;
+}
+
+.columnAct:hover {
+	color: var(--semantic-color-text-primary);
 }
 
 .stageDot {
@@ -528,7 +577,8 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.spinner,
-	.mark::before {
+	.liveDot,
+	.mark[data-tone="positive"]::before {
 		animation: none;
 	}
 }
@@ -906,6 +956,11 @@
 	overflow-y: auto;
 }
 
+/* Taller than the window it scrolls: nothing in it is squeezed, a title least of all. */
+.details > * {
+	flex: none;
+}
+
 .panel[data-wide] .details {
 	flex: 0 0 min(34rem, 42%);
 	border-inline-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
@@ -945,7 +1000,11 @@ textarea.title:focus {
 	text-underline-offset: 0.3em;
 }
 
+/* People's and agents' words in the app's own typeface, as the chat shows them; Markdown's default is a serif. */
 .words {
+	--semantic-typography-prose-primary-font-family: var(--semantic-typography-ui-primary-font-family);
+	--semantic-typography-prose-secondary-font-family: var(--semantic-typography-ui-secondary-font-family);
+
 	position: relative;
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
@@ -1154,6 +1213,7 @@ textarea.title:focus {
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 	text-align: start;
+	text-decoration: none;
 	cursor: pointer;
 }
 

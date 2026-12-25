@@ -12,6 +12,9 @@ Status: version 0.1.0 is built. The box below says where it differs from this de
 > - Columns can already be renamed, added and removed in the settings.
 > - Ends of runs are read from the sessions' states on the server, which covers answered, failed and stopped runs alike.
 >
+> - Agents at once are limited per board (0.2.0), against section 9: 29 cards showed why. The server keeps count, never an
+>   agent.
+>
 > **Not built yet**
 >
 > - Seeing who else looks at a card or types, marking up screenshots, small previews of pictures, exporting a board.

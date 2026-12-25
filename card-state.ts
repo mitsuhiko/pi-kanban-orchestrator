@@ -21,6 +21,7 @@ const MARKS: Readonly<Record<Mark, readonly [Parameters<T>[0] | undefined, Tone]
 	review: ["markReview", "information"],
 	working: [undefined, "quiet"],
 	blocked: ["markBlocked", "quiet"],
+	queued: ["markQueued", "quiet"],
 	running: ["markRunning", "positive"],
 	none: [undefined, "quiet"],
 };

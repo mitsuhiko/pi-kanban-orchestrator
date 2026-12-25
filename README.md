@@ -17,6 +17,8 @@ worktree of its own. Landing the card merges the work and removes the worktree.
 
 **Inbox** has every request in Pi that waits for you, of cards or not, and answers them in place.
 
+The sidebar shows under each board what its agents are doing right now. **Other sessions** are those of no card.
+
 `c` jumps to the new-card field, the arrow keys move between cards, Enter opens one, Escape closes it.
 
 ## How cards move
@@ -27,6 +29,10 @@ worktree of its own. Landing the card merges the work and removes the worktree.
 | Working | It has a branch, a worktree and a session; a person's own card has none of them |
 | Review | The agent offers its work |
 | Done | Landed. The worktree and branch are gone, the session moved to the project folder |
+
+At most three agents of a board work at once; change the number above Working. Starting more puts cards in the **queue**,
+and the board starts them in the order of their column. **Queue all** does it for a whole column. A card that waits for you
+or for other cards gives its place to the next, so for a moment after your answer one more than the limit may work.
 
 Columns belong to a stage. Add more in the board's settings; what happens to a card depends on the stage alone.
 
