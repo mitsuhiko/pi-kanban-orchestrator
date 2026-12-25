@@ -38,10 +38,12 @@ import {
 	Card,
 	CardFile,
 	CardId,
+	ChangeCount,
 	Config,
 	Entry,
 	FIRST_CONFIG,
 	FIRST_STATUSES,
+	Note,
 	Orchestrator,
 	Run,
 	Someone,
@@ -113,10 +115,16 @@ export type StoredRun = Static<typeof StoredRun>;
 const StoredOrchestrator = obj({ board: BoardId, body: Orchestrator });
 export type StoredOrchestrator = Static<typeof StoredOrchestrator>;
 
+const StoredChanges = obj({ board: BoardId, card: CardId, body: ChangeCount });
+export type StoredChanges = Static<typeof StoredChanges>;
+
+const StoredNote = obj({ board: BoardId, card: CardId, id: str(), body: Note });
+export type StoredNote = Static<typeof StoredNote>;
+
 const oneCard = { board: BoardId, card: CardId };
 
 export const BoardStore = boardPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		boards: queries(StoredBoard, { all: obj({}), one: obj({ board: BoardId }) }),
@@ -125,6 +133,15 @@ export const BoardStore = boardPlugin.local("store", {
 		outbox: queries(StoredEntry, { pending: obj({}) }),
 		runs: queries(StoredRun, { ofBoard: obj({ board: BoardId }), all: obj({}) }),
 		orchestrators: queries(StoredOrchestrator, { ofBoard: obj({ board: BoardId }), all: obj({}) }),
+
+		changes: queries(StoredChanges, { ofBoard: obj({ board: BoardId }), all: obj({}) }),
+		notes: queries(StoredNote, { ofBoard: obj({ board: BoardId }) }),
+		changesOf: method(obj(oneCard), nullable(ChangeCount)),
+		setChanges: method(StoredChanges),
+		notesNow: method(obj(oneCard), arr(Note)),
+		putNote: method(StoredNote),
+		removeNote: method(obj({ ...oneCard, id: str() })),
+		sentNotes: method(obj({ ...oneCard, ids: arr(str()) })),
 
 		orchestrator: method(obj({ board: BoardId }), Orchestrator),
 		/** Changes what is given of a board's orchestrator. */
@@ -243,6 +260,18 @@ const Orchestrators = boardPlugin.table("orchestrators", {
 	key: ["board"],
 });
 
+const Changes = boardPlugin.table("changes", {
+	version: 1,
+	columns: { board: BoardId, card: str(), body: json(ChangeCount, { version: 1 }) },
+	key: ["board", "card"],
+});
+
+const Notes = boardPlugin.table("notes", {
+	version: 1,
+	columns: { board: BoardId, card: str(), id: str(), body: json(Note, { version: 1 }) },
+	key: ["board", "card", "id"],
+});
+
 export const NO_ORCHESTRATOR: Orchestrator = { session: null, by: null, guide: "" };
 
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
@@ -253,6 +282,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const files = self.table(Files);
 		const runs = self.table(Runs);
 		const orchestrators = self.table(Orchestrators);
+		const changes = self.table(Changes);
+		const notes = self.table(Notes);
 		const cardRow = ({ session: _session, ...row }: { session: string } & StoredCard): StoredCard => row;
 		return {
 			boards: self.queries(
@@ -305,6 +336,57 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<string, never>) => query(Orchestrators),
 				},
 			),
+			changes: self.queries(
+				changes,
+				{ map: (row) => row, reads: ["board", "card", "body"] },
+				{
+					ofBoard: ({ board }: { board: BoardId }) => query(Changes).where((row) => eq(row.board, board)),
+					all: (_args: Record<string, never>) => query(Changes),
+				},
+			),
+			notes: self.queries(
+				notes,
+				{ map: (row) => row, reads: ["board", "card", "id", "body"] },
+				{ ofBoard: ({ board }: { board: BoardId }) => query(Notes).where((row) => eq(row.board, board)) },
+			),
+			changesOf: (key, ctx) => self.tx(async (tx) => (await tx.get(changes, key))?.body ?? null, ctx),
+			setChanges: (row, ctx) =>
+				self.tx(async (tx) => {
+					const before = await tx.get(changes, { board: row.board, card: row.card });
+					// The same again wakes nobody.
+					if (JSON.stringify(before?.body) !== JSON.stringify(row.body)) tx.put(changes, row);
+					return null;
+				}, ctx),
+			notesNow: ({ board, card }, ctx) =>
+				self.tx(async (tx) => {
+					const all: Note[] = [];
+					for await (const row of tx.rows(
+						notes,
+						query(Notes)
+							.where((one) => and(eq(one.board, board), eq(one.card, card)))
+							.orderBy((one) => one.id, "asc"),
+					))
+						all.push(row.body);
+					return all;
+				}, ctx),
+			putNote: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(notes, row);
+					return null;
+				}, ctx),
+			removeNote: (key, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(notes, key);
+					return null;
+				}, ctx),
+			sentNotes: ({ board, card, ids }, ctx) =>
+				self.tx(async (tx) => {
+					for (const id of ids) {
+						const row = await tx.get(notes, { board, card, id });
+						if (row !== undefined) tx.update(notes, { board, card, id }, { body: { ...row.body, sent: true } });
+					}
+					return null;
+				}, ctx),
 			orchestrator: ({ board }, ctx) =>
 				self.tx(async (tx) => (await tx.get(orchestrators, { board }))?.body ?? NO_ORCHESTRATOR, ctx),
 			setOrchestrator: ({ board, ...change }, ctx) =>
@@ -382,6 +464,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(cards, (row) => eq(row.board, board));
 					tx.deleteWhere(entries, (row) => eq(row.board, board));
 					tx.deleteWhere(files, (row) => eq(row.board, board));
+					tx.deleteWhere(changes, (row) => eq(row.board, board));
+					tx.deleteWhere(notes, (row) => eq(row.board, board));
 					tx.deleteWhere(runs, (row) => eq(row.board, board));
 					tx.delete(orchestrators, { board });
 					return gone;

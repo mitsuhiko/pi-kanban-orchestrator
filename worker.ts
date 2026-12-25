@@ -14,6 +14,7 @@ import {
 	defineFacet,
 	deny,
 	type FacetHost,
+	int,
 	lastName,
 	obj,
 	opt,
@@ -25,6 +26,7 @@ import {
 	SessionRequestWrites,
 	str,
 	until,
+	uuidv7,
 	Workspace,
 	type WorkspaceId,
 	WorkspaceId as WorkspaceIdSchema,
@@ -144,6 +146,7 @@ export default defineFacet((host, self) => {
 			sendBack(),
 			answer(),
 			landFor(),
+			note(),
 		],
 	});
 });
@@ -548,6 +551,35 @@ function sendBack() {
 		structuredOutputSchema: obj({}),
 		execute: async ({ board: id, card: which, text }, _api, context) => {
 			await chord(async (ctx) => (await write(id, ctx)).requestChanges({ card: which, text }, ctx), context);
+			return answered({});
+		},
+	});
+}
+
+function note() {
+	return defineTool({
+		name: "note",
+		description:
+			`Leaves a comment on lines \`line\` to \`endLine\` of a card's file as it is in its worktree now (${FROM}; ${CARD_FROM}; ` +
+			"`path` from the repository's top). People see it beside the change. It goes to the card's agent with your next " +
+			"`send-back` or `comment` to it.",
+		parameters: obj({
+			...oneCard,
+			path: str({ min: 1, max: 4_000 }),
+			line: int({ min: 1 }),
+			endLine: opt(int({ min: 1 })),
+			text: str({ min: 1, max: 8_000 }),
+		}),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board: id, card: which, path, line, endLine, text }, _api, context) => {
+			await chord(
+				async (ctx) =>
+					(await write(id, ctx)).note(
+						{ card: which, id: uuidv7(), path, side: "new", line, endLine: endLine ?? line, text },
+						ctx,
+					),
+				context,
+			);
 			return answered({});
 		},
 	});

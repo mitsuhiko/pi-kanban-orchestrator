@@ -6,6 +6,7 @@ import { CardSessions, Review } from "./contract.ts";
 import { serveEngine } from "./engine.ts";
 import { serveFiles } from "./files.ts";
 import { serveStore } from "./store.ts";
+import { serveViewer } from "./viewer-route.ts";
 
 export default defineFacet((host, self) => {
 	serveStore(host);
@@ -14,4 +15,5 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [Review]);
 	serveSelections(host, [CardSessions]);
 	serveEngine(host);
+	serveViewer(host);
 });

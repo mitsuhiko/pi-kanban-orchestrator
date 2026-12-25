@@ -1,3 +1,15 @@
+## [0.4.0]
+
+### Added
+
+- A page with everything a card changed: side by side or in one column, by file, with comments on lines that go to the
+  agent together. Cards show how much they changed. Landed cards show what landed.
+- The orchestrator can comment on lines (`note`).
+
+### Fixed
+
+- A running card without a progress line showed its description's Markdown marks.
+
 ## [0.3.0]
 
 ### Added

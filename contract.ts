@@ -287,6 +287,79 @@ export const Run = obj({
 });
 export type Run = Static<typeof Run>;
 
+// ---------------------------------------------------------------- changes
+
+/** How much a card changed, as last read. */
+export const ChangeCount = obj({
+	card: CardId,
+	/** The commit its work left the base at (for landed work, the base before it). */
+	from: str(),
+	/** A snapshot of its worktree, or the commit it landed as. */
+	to: str(),
+	files: int({ min: 0 }),
+	added: int({ min: 0 }),
+	removed: int({ min: 0 }),
+});
+export type ChangeCount = Static<typeof ChangeCount>;
+
+const RepoPath = str({ min: 1, max: 4_000 });
+
+export const ChangedFile = obj({
+	path: RepoPath,
+	/** Its name before, when it moved. */
+	previous: str(),
+	status: oneOf("added", "changed", "deleted", "renamed"),
+	added: int({ min: 0 }),
+	removed: int({ min: 0 }),
+	binary: bool(),
+	/** Its content on each side, as git names it; `""`: it isn't there. */
+	oldId: str(),
+	newId: str(),
+});
+export type ChangedFile = Static<typeof ChangedFile>;
+
+export const Diff = obj({
+	from: str(),
+	to: str(),
+	landed: bool(),
+	files: arr(ChangedFile),
+	/** Files beyond those listed. */
+	more: int({ min: 0 }),
+});
+export type Diff = Static<typeof Diff>;
+
+export const FileTexts = obj({
+	path: RepoPath,
+	oldText: str(),
+	newText: str(),
+	hidden: oneOf("no", "binary", "large"),
+});
+export type FileTexts = Static<typeof FileTexts>;
+
+const NoteId = str({ min: 1, max: 60 });
+const noteAt = {
+	path: RepoPath,
+	side: oneOf("old", "new"),
+	line: int({ min: 1 }),
+	endLine: int({ min: 1 }),
+};
+const NoteText = str({ min: 1, max: 8_000 });
+
+/** A comment on lines of a card's changes. */
+export const Note = obj({
+	id: NoteId,
+	card: CardId,
+	...noteAt,
+	/** The lines' text: finds them again when they moved. */
+	quote: str({ max: 20_000 }),
+	text: NoteText,
+	author: Author,
+	at: EpochMs,
+	/** Whether it went to the card's agent; until then only its author sees a person's. */
+	sent: bool(),
+});
+export type Note = Static<typeof Note>;
+
 /** How many agents of a board work at once, unless people set another number. */
 export const AT_ONCE = 3;
 export const AT_ONCE_MAX = 50;
@@ -378,8 +451,8 @@ const BoardKindV2 = BoardKindV1.evolve((e) =>
 		.changeTick("settings", { gives: ["read", "configure", "setAtOnce"] }),
 );
 
-/** A board: one per workspace, held by every session below it. Version 3 has an orchestrator and its runs. */
-export const BoardKind = BoardKindV2.evolve((e) =>
+/** Version 3, as 0.3.0 shipped it: an orchestrator and its runs. Never changed. */
+const BoardKindV3 = BoardKindV2.evolve((e) =>
 	e
 		.addState("orchestrator", Orchestrator)
 		/** Active runs, and the last few that ended. */
@@ -430,6 +503,62 @@ export const BoardKind = BoardKindV2.evolve((e) =>
 				"startRun",
 				"answer",
 				"landFor",
+			],
+		}),
+);
+
+/** A board: one per workspace, held by every session below it. Version 4 shows what cards changed. */
+export const BoardKind = BoardKindV3.evolve((e) =>
+	e
+		.addState("changes", arr(ChangeCount))
+		/** Comments on lines the caller may see: sent ones, agents', and their own. */
+		.addState("notes", arr(Note))
+		/** What a card changed: its worktree as it is now, or what landed. */
+		.addMethod("diff", obj(one), Diff)
+		/** The texts of `paths` of a diff read before; as many as fit, `rest` to ask for next. */
+		.addMethod(
+			"diffFiles",
+			obj({ ...one, from: str(), to: str(), paths: arr(RepoPath, { min: 1, max: 500 }) }),
+			obj({ files: arr(FileTexts), rest: arr(RepoPath) }),
+		)
+		/** Writes a comment, or changes the caller's own unsent one. An agent leaves out `quote`. */
+		.addMethod(
+			"note",
+			obj({ ...one, id: NoteId, ...noteAt, quote: opt(str({ max: 20_000 })), text: NoteText }),
+			nul(),
+		)
+		.addMethod("removeNote", obj({ ...one, id: NoteId }), nul())
+		.changeTick("read", {
+			gives: [
+				"info",
+				"cards",
+				"card",
+				"readFile",
+				"atOnce",
+				"orchestrator",
+				"runs",
+				"changes",
+				"notes",
+				"diff",
+				"diffFiles",
+			],
+		})
+		.changeTick("write", {
+			gives: [
+				"read",
+				"create",
+				"change",
+				"move",
+				"start",
+				"comment",
+				"requestChanges",
+				"again",
+				"stop",
+				"upload",
+				"tell",
+				"stopRun",
+				"note",
+				"removeNote",
 			],
 		}),
 );

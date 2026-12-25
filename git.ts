@@ -12,7 +12,8 @@ export type RunResult = { readonly code: number; readonly out: string; readonly 
 /** Runs a program (a list) or a shell command (a string) in `cwd` on the repository's machine. */
 export type Run = (
 	command: string | readonly string[],
-	options: { readonly cwd: string; readonly timeout?: number },
+	/** `keep`: the most characters of its output that are kept. */
+	options: { readonly cwd: string; readonly timeout?: number; readonly keep?: number },
 ) => Promise<RunResult>;
 
 /** A failure in words a person can act on. */
@@ -202,7 +203,14 @@ export type LandOptions = {
 
 export type LandAnswer =
 	/** `commit` is in the base; `tip` is the branch's commit it came from. `note`: something left for a person. */
-	| { readonly kind: "landed"; readonly commit: string; readonly tip: string; readonly note?: string }
+	| {
+			readonly kind: "landed";
+			readonly commit: string;
+			/** The base before it. */
+			readonly from: string;
+			readonly tip: string;
+			readonly note?: string;
+	  }
 	/** Nothing in the branch the base doesn't have. */
 	| { readonly kind: "nothing"; readonly tip: string }
 	/** A pull request is open at `url`. */
@@ -289,12 +297,13 @@ export async function land(run: Run, repo: Repo, place: Place, options: LandOpti
 			return {
 				kind: "landed",
 				commit,
+				from,
 				tip,
 				...(local === undefined ? {} : { note: `Pushed, but your local ${place.base} wasn't updated. ${local}` }),
 			};
 		}
 		const refused = await forward(run, repo, place.base, commit);
-		if (refused === undefined) return { kind: "landed", commit, tip };
+		if (refused === undefined) return { kind: "landed", commit, from, tip };
 		if ((await commitOf(run, repo.top, baseRef)) !== from) continue;
 		return { kind: "person", text: refused };
 	}

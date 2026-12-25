@@ -1,6 +1,9 @@
 {
 	"root": true,
 	"extends": ["@earendil-works/pi-roam/biome.plugin.json"],
+	"files": {
+		"includes": ["**", "!viewer"]
+	},
 	"overrides": [
 		{
 			"includes": ["**/*.css"],

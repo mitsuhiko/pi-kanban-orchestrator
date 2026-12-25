@@ -64,7 +64,12 @@ function lineOf(card: Card, mark: Mark, byId: ReadonlyMap<CardId, Card>, t: T): 
 		return card.autoStart ? `${names} · ${t("willStart")}` : names;
 	}
 	if (card.progress !== "" && card.stage === "working") return card.progress;
-	return card.stage === "done" ? firstLine(card.summary) : card.excerpt;
+	return card.stage === "done" ? firstLine(card.summary) : plain(card.excerpt);
+}
+
+/** An excerpt (its lines joined already) without its Markdown marks. */
+function plain(text: string): string {
+	return text.replace(/(^|\s)(#{1,6}|>|[*-])\s+/g, "$1").replace(/[*`_]{1,2}(?=\S)|(?<=\S)[*`_]{1,2}/g, "");
 }
 
 /** A summary's first line without its Markdown marks. */

@@ -518,3 +518,60 @@ it("keeps the orchestrator's powers to it, and stops a run where it is", async (
 	assert.equal(second.stage, "backlog");
 	assert.equal((await waitCard(cards[0]!, () => true, "the first")).run, "busy", "agents at work go on");
 });
+
+it("shows what a card changed, sends comments on lines with the request, and keeps what landed", async () => {
+	await script([
+		turn(
+			`await tools.bash({ command: "printf 'one\\ntwo\\nthree\\n' > a && git commit -qam x" }); await ${NS}ready({ board, card: mine.id, summary: "Counted" });`,
+		),
+		"Over.",
+		turn(
+			`await tools.bash({ command: "printf 'one\\n2\\nthree\\n' > a && git commit -qam y" }); await ${NS}ready({ board, card: mine.id, summary: "Again" });`,
+		),
+		"Over.",
+	]);
+	const [id] = await as(owner, async (ctx) =>
+		(await held(ctx)).write.create({ cards: [plain("Count", { begin: "now" })] }, ctx),
+	);
+	const card = id!;
+	await waitCard(card, (now) => now.stage === "review" && now.run === "idle", "the first offer");
+	await as(owner, async (ctx) => {
+		const { read, write } = await held(ctx);
+		await until(read.changes, (now) => now[0]?.added === 2, within("the count", ctx));
+		const diff = await read.diff({ card }, ctx);
+		assert.deepEqual([diff.landed, diff.files.map((file) => file.path)], [false, ["a"]]);
+		const { files } = await read.diffFiles({ card, from: diff.from, to: diff.to, paths: ["a", "../b"] }, ctx);
+		assert.deepEqual(files, [{ path: "a", oldText: "one\n", newText: "one\ntwo\nthree\n", hidden: "no" }]);
+		// Only what a diff of this card names is read: no other object of the repository.
+		await assert.rejects(
+			read.diffFiles({ card, from: diff.from, to: sh("git rev-parse HEAD^{tree}"), paths: ["a"] }, ctx),
+			/errorOldChanges/,
+		);
+		const on = { card, path: "a", side: "new" as const };
+		await write.note({ ...on, id: "n1", line: 2, endLine: 2, quote: "two", text: "A digit" }, ctx);
+		await write.note({ ...on, id: "n1", line: 2, endLine: 2, quote: "two", text: "A digit, please" }, ctx);
+		await until(read.notes, (now) => now.length === 1 && now[0]!.text === "A digit, please", within("the note", ctx));
+		await write.requestChanges({ card, text: "" }, ctx);
+		await until(read.notes, (now) => now[0]!.sent, within("it to be sent", ctx));
+		const { entries } = await read.card({ card }, ctx);
+		assert.equal(
+			entries.find((entry) => entry.kind === "comment")?.text,
+			"**`a:2`**\n```\ntwo\n```\nA digit, please",
+		);
+		await assert.rejects(
+			write.note({ ...on, id: "n1", line: 1, endLine: 1, quote: "one", text: "Changed" }, ctx),
+			/errorNote/,
+		);
+	});
+	const again = await waitCard(card, (now) => now.summary === "Again" && now.run === "idle", "the second offer");
+	assert.ok((await transcript(again.session!)).includes("A digit, please"));
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card }, ctx));
+	await waitCard(card, (now) => now.stage === "done" && now.job === null, "the landing");
+	await as(owner, async (ctx) => {
+		const { read } = await held(ctx);
+		const diff = await read.diff({ card }, ctx);
+		assert.equal(diff.landed, true);
+		const { files } = await read.diffFiles({ card, from: diff.from, to: diff.to, paths: ["a"] }, ctx);
+		assert.equal(files[0]!.newText, "one\n2\nthree\n");
+	});
+});

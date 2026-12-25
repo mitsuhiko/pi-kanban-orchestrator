@@ -28,7 +28,7 @@ export async function runOn(
 	const host = await reachMachine(things, keep, workspace, machine, context);
 	if (host === undefined)
 		throw invalid("args", "kanbanestrator: the board's machine can't be reached here. Choose its folder again.");
-	return async (command, { cwd, timeout }) => {
+	return async (command, { cwd, timeout, keep: kept = KEPT }) => {
 		let out = "";
 		let err = "";
 		const result = await host.env.exec(
@@ -39,7 +39,7 @@ export async function runOn(
 				...(timeout === undefined ? {} : { timeout }),
 				onOutput: (text, _context, info) => {
 					if (info.stream === "stderr") err = `${err}${text}`.slice(-KEPT);
-					else out = out.length > KEPT ? out : out + text;
+					else out = out.length > kept ? out : out + text;
 				},
 			},
 			context,

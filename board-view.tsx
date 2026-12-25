@@ -17,6 +17,7 @@ import type { BoardHeld } from "./board-hold.ts";
 import { byIdOf, CardMenu, isFull, mayMove, type Run } from "./card-actions.tsx";
 import { shownOf, titled } from "./card-state.ts";
 import { inColumn, orderFor, queueOf } from "./cards.ts";
+import { ChangeLink } from "./change-link.tsx";
 import { Composer, useDraft } from "./composer.tsx";
 import { AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -573,6 +574,7 @@ const Tile = memo(function Tile({
 					</span>
 				))}
 				{card.worker === "agent" ? null : <span className={styles.label}>{card.worker.name}</span>}
+				<ChangeLink board={board} card={card} held={held} short workspace={workspace} />
 				{card.stage === "backlog" && shown.mark === "none" && write !== undefined ? (
 					<button
 						className={styles.quickStart}

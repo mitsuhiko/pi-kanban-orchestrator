@@ -31,6 +31,7 @@ import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendi
 import { MachineConnections, type MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { BOARD, entry, event, moved, problem, queueOf, takesPlace, unblocked } from "./cards.ts";
+import { filesBetween } from "./changes.ts";
 import type { BoardId, Card, CardFile, CardId, Entry, Job, Problem } from "./contract.ts";
 import { IMAGE_TYPES } from "./contract.ts";
 import { FileBox } from "./files.ts";
@@ -53,10 +54,12 @@ import {
 	worktreePath,
 } from "./git.ts";
 import { runOn } from "./machine.ts";
+import { withNotes } from "./notes.ts";
 import { newsOf, runNews } from "./orchestrator.ts";
 import { CardAgent } from "./own.ts";
 import { boardPlugin } from "./plugin.ts";
 import { assignment, handedBack, REMINDER } from "./prompt.ts";
+import { countOf, readChanges } from "./read-changes.ts";
 import {
 	BoardStore,
 	type Changed,
@@ -92,12 +95,14 @@ export function serveEngine(host: FacetHost<PiRoamPrincipal>): void {
 		const cards = self.liveQuery(store.cards.all, {}, { first: MANY });
 		const boards = self.liveQuery(store.boards.all, {}, { first: MANY });
 		const runs = self.liveQuery(store.runs.all, {}, { first: MANY });
+		const changes = self.liveQuery(store.changes.all, {}, { first: MANY });
 		const outbox = self.liveQuery(store.outbox.pending, {}, { first: 200 });
 		self.onLive(async (life) => {
 			const engine = new Engine(
 				(fn, ctx) => runtime.value.host.root(fn, ctx),
 				() => keep.value,
 				new FileBox(runtime.value.dataDir),
+				(card) => changes.value.rows.some((row) => row.card === card),
 				life,
 			);
 			const follow = async <T>(
@@ -151,7 +156,12 @@ class Engine {
 	readonly #asServer: AsServer;
 	readonly #keep: () => MachineKeep;
 	readonly #box: FileBox;
+	/** Whether a card's changes were ever counted. */
+	readonly #known: (card: CardId) => boolean;
 	readonly #life: Context;
+	/** What each card's changes were last counted for, and the counting under way, one after the other. */
+	readonly #counted = new Map<CardId, string>();
+	#counting: Promise<void> = Promise.resolve();
 	#cards: readonly StoredCard[] = [];
 	#boards = new Map<BoardId, StoredBoard>();
 	#runs: readonly StoredRun[] = [];
@@ -168,10 +178,17 @@ class Engine {
 	/** Queued cards told to start whose rows don't show it yet: they count, so no place is given twice. */
 	readonly #starting = new Set<string>();
 
-	constructor(asServer: AsServer, keep: () => MachineKeep, box: FileBox, life: Context) {
+	constructor(
+		asServer: AsServer,
+		keep: () => MachineKeep,
+		box: FileBox,
+		known: (card: CardId) => boolean,
+		life: Context,
+	) {
 		this.#asServer = asServer;
 		this.#keep = keep;
 		this.#box = box;
+		this.#known = known;
 		this.#life = life;
 	}
 
@@ -524,8 +541,14 @@ class Engine {
 				step: async (step) => void (await this.#step(store, at, step, root)),
 			});
 			switch (answer.kind) {
-				case "landed":
+				case "landed": {
+					const files = await filesBetween(ground.run, ground.repo.top, answer.from, answer.commit).catch(
+						() => undefined,
+					);
+					if (files !== undefined)
+						await store.setChanges({ board: at.board, card: at.card, body: countOf(at.card, files) }, root);
 					return await this.#landed(row, store, answer.commit, answer.tip, answer.note ?? "", root);
+				}
 				case "nothing":
 					return await this.#landed(row, store, "", answer.tip, "", root);
 				case "pr":
@@ -751,7 +774,38 @@ class Engine {
 		}
 	}
 
+	/**
+	 * Counts what cards changed: each time their agent stops, and once for landed ones counted never. Reading a
+	 * worktree takes git a moment, so it is one card after the other and nothing waits for it.
+	 */
+	#count(): void {
+		for (const { board, card, body, inner } of this.#cards) {
+			if (body.archived || body.job !== null) continue;
+			const landed = body.stage === "done" ? body.landed : null;
+			if (landed !== null ? this.#known(card) : body.branch === "" || body.stage === "done") continue;
+			if (body.run === "busy" && this.#counted.has(card)) continue;
+			const now = `${body.run}:${inner.judged}:${body.stage}`;
+			if (this.#counted.get(card) === now) continue;
+			this.#counted.set(card, now);
+			this.#counting = this.#counting
+				.then(() =>
+					this.#asServer(async (root) => {
+						const store = await root.get(BoardStore, {});
+						const [row, at] = await Promise.all([
+							store.card({ board, card }, root),
+							store.board({ board }, root),
+						]);
+						if (row !== null && at !== null)
+							await readChanges(store, await root.get(Things, {}), this.#keep(), row, at, root);
+					}, this.#life),
+				)
+				// Shown when someone opens the changes: a count that fails is no news by itself.
+				.catch(() => undefined);
+		}
+	}
+
 	async #look(root: Root): Promise<void> {
+		this.#count();
 		const rows = this.#cards.filter((row) => row.body.session !== null && !row.body.archived);
 		if (rows.length === 0) return;
 		const facts = await this.#facts(
@@ -891,8 +945,14 @@ class Engine {
 			const outcome = await until(ref.outcome, (now) => now.kind !== "open", root);
 			const board = await (await root.get(BoardStore, {})).board({ board: at.board }, root);
 			if (board === null) return;
-			await changeCard(
-				await root.get(BoardStore, {}),
+			const store = await root.get(BoardStore, {});
+			// Comments the person wrote on lines go along with their answer.
+			const answered = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+			const mine = (await store.notesNow(at, root)).filter(
+				(note) => !note.sent && note.author.kind === "person" && note.author.person === answered,
+			);
+			const after = await changeCard(
+				store,
 				at,
 				(now) => {
 					if (now.inner.request !== request) return undefined;
@@ -906,7 +966,7 @@ class Engine {
 						return {
 							body: { ...moved(now.body, board.statuses, "working"), problem: null },
 							inner: { request: "", reminded: false },
-							entries: [entry(by, "comment", answer.text, "pending")],
+							entries: [entry(by, "comment", withNotes(answer.text, mine), "pending")],
 						};
 					}
 					if (outcome.kind === "declined")
@@ -927,6 +987,8 @@ class Engine {
 				},
 				root,
 			);
+			if (after.body.stage === "working" && mine.length > 0)
+				await store.sentNotes({ ...at, ids: mine.map((note) => note.id) }, root);
 		}, ctx).catch((error: unknown) => {
 			if (ctx.abortSignal?.aborted !== true) this.#report("a review", error);
 		});

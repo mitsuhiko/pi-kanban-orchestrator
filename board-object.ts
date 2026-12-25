@@ -23,6 +23,7 @@ import { makeWorkspace, ServerRuntime, SessionAccess, Things, thingServer } from
 import { MachineConnections, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor, takesPlace, unblocked } from "./cards.ts";
+import { linesOf } from "./changes.ts";
 import {
 	AT_ONCE,
 	type Author,
@@ -37,6 +38,7 @@ import {
 	FIRST_CONFIG,
 	IMAGE_TYPES,
 	type NewCard,
+	type Note,
 	type Someone,
 	type Status,
 } from "./contract.ts";
@@ -45,8 +47,10 @@ import { BoardFiles, FileBox } from "./files.ts";
 import { type Place, repoOf, workState } from "./git.ts";
 import { runOn } from "./machine.ts";
 import { messages } from "./messages.ts";
+import { withNotes } from "./notes.ts";
 import { DEFAULT_GUIDE } from "./orchestrator.ts";
 import { CardAgent } from "./own.ts";
+import { readChanges, readTexts } from "./read-changes.ts";
 import { BoardStore, changeCard, firstInner, NO_ORCHESTRATOR, type StoredBoard, type StoredCard } from "./store.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -125,6 +129,15 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					throw forbidden("kanbanestrator: only the board's orchestrator does that", {
 						message: messages.message("errorLeads"),
 					});
+			};
+			const isBy = (by: Author, note: Note): boolean =>
+				(by.kind === "person" && note.author.kind === "person" && note.author.person === by.person) ||
+				(by.kind === "agent" && note.author.kind === "agent" && note.author.session === by.session);
+			/** The caller's comments on lines the card's agent hasn't got yet: they go with their next words to it. */
+			const unsent = async (card: CardId, by: Author, ctx: Root): Promise<Note[]> =>
+				(await store.notesNow({ board, card }, ctx)).filter((note) => !note.sent && isBy(by, note));
+			const sentNotes = async (card: CardId, notes: readonly Note[], ctx: Root): Promise<void> => {
+				if (notes.length > 0) await store.sentNotes({ board, card, ids: notes.map((note) => note.id) }, ctx);
 			};
 			const maySend = async (session: SessionId, ctx: Root): Promise<void> => {
 				// An agent on this board may put work back in front of another card's agent only as a person's helper would:
@@ -334,6 +347,73 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 							...all.filter((run) => run.state !== "active").slice(0, 5),
 						];
 					}),
+				changes: () =>
+					self.derive([self.liveQuery(store.changes.ofBoard, { board }, { first: 100_000 })], ([{ rows }]) =>
+						rows.map((row) => row.body),
+					),
+				notes: () =>
+					self.derive([self.liveQuery(store.notes.ofBoard, { board }, { first: 100_000 })], ([{ rows }]) =>
+						rows
+							.map((row) => row.body)
+							.filter(
+								(note) =>
+									note.sent ||
+									note.author.kind !== "person" ||
+									(caller.kind === "person" && note.author.person === caller.person),
+							),
+					),
+				diff: async ({ card }, ctx) => {
+					const [at, row] = await Promise.all([boardNow(ctx), cardNow(card, ctx)]);
+					return (await readChanges(store, things, keep.value, row, at, ctx)) ?? no("errorNoChanges");
+				},
+				diffFiles: async ({ card, from, to, paths }, ctx) => {
+					const at = await boardNow(ctx);
+					await cardNow(card, ctx);
+					return (
+						(await readTexts(things, keep.value, at, { card, from, to, paths }, ctx)) ?? no("errorOldChanges")
+					);
+				},
+				note: async ({ card, id, path, side, line, endLine, quote, text }, ctx) => {
+					const by = await author(ctx);
+					const row = await cardNow(card, ctx);
+					if (row.body.archived) no("errorArchived");
+					if (row.body.stage === "done" || row.body.branch === "") no("errorStage");
+					const before = (await store.notesNow({ board, card }, ctx)).find((note) => note.id === id);
+					if (before !== undefined && (before.sent || !isBy(by, before))) no("errorNote");
+					const end = Math.max(line, endLine);
+					let lines = quote;
+					if (lines === undefined) {
+						// An agent names lines; what they say is read here, so the comment finds them again.
+						const at = await boardNow(ctx);
+						if (side !== "new" || at.location === null || path.split("/").includes("..")) no("errorNote");
+						const run = await runOn(things, keep.value, workspace, at.location.machine, ctx);
+						lines = (await linesOf(run, row.body.worktree, path, line, end)) ?? no("errorNoLines");
+					}
+					const body: Note = {
+						id,
+						card,
+						path,
+						side,
+						line,
+						endLine: end,
+						quote: lines.slice(0, 20_000),
+						text,
+						author: by,
+						at: before?.at ?? epochNow(),
+						sent: false,
+					};
+					await store.putNote({ board, card, id, body }, ctx);
+					return null;
+				},
+				removeNote: async ({ card, id }, ctx) => {
+					const by = await author(ctx);
+					const note = (await store.notesNow({ board, card }, ctx)).find((each) => each.id === id);
+					if (note === undefined) return null;
+					// A sent one, or an agent's, is anybody's to clear away; a person's draft theirs alone.
+					if (!isBy(by, note) && !note.sent && note.author.kind === "person") no("errorNote");
+					await store.removeNote({ board, card, id }, ctx);
+					return null;
+				},
 				atOnce: () => self.derive([boardRows], ([{ rows }]) => rows[0]?.atOnce ?? AT_ONCE),
 				cards: () =>
 					self.derive([self.liveQuery(store.cards.ofBoard, { board }, { first: 100_000 })], ([{ rows }]) =>
@@ -412,15 +492,17 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				comment: async ({ card, text, files, toAgent }, ctx) => {
-					if (text.trim() === "" && (files ?? []).length === 0) return null;
 					const by = await author(ctx);
 					const { body } = await cardNow(card, ctx);
 					// Never back to who wrote it.
 					const mine = caller.kind === "agent" && caller.session === body.session;
 					const send = toAgent && !mine && body.session !== null;
 					if (send && body.session !== null) await maySend(body.session, ctx);
-					const said = entry(by, "comment", text, send ? "pending" : "none");
+					const notes = send ? await unsent(card, by, ctx) : [];
+					if (text.trim() === "" && (files ?? []).length === 0 && notes.length === 0) return null;
+					const said = entry(by, "comment", withNotes(text, notes), send ? "pending" : "none");
 					await change(card, () => ({ entries: [said], files: files ?? [], entryOf: said.id }), ctx);
+					await sentNotes(card, notes, ctx);
 					return null;
 				},
 				requestChanges: async ({ card, text, files }, ctx) => {
@@ -441,7 +523,8 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					const row = await boardNow(ctx);
 					const { body } = await cardNow(card, ctx);
 					if (body.session !== null) await maySend(body.session, ctx);
-					const said = entry(by, "comment", text, body.session === null ? "none" : "pending");
+					const notes = await unsent(card, by, ctx);
+					const said = entry(by, "comment", withNotes(text, notes), body.session === null ? "none" : "pending");
 					await change(
 						card,
 						(now) => {
@@ -457,6 +540,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						},
 						ctx,
 					);
+					await sentNotes(card, notes, ctx);
 					return null;
 				},
 				tell: async ({ id, text, files }, ctx) => {

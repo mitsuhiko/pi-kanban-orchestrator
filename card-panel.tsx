@@ -22,6 +22,7 @@ import styles from "./board.module.css";
 import type { BoardHeld } from "./board-hold.ts";
 import { byIdOf, CardMenu, isFull, type Run } from "./card-actions.tsx";
 import { ago, shownOf, useT } from "./card-state.ts";
+import { ChangeLink, useUnsent } from "./change-link.tsx";
 import { Composer, useDraft } from "./composer.tsx";
 import type { Card, CardDetail, CardId, Entry } from "./contract.ts";
 import { FileList } from "./pictures.tsx";
@@ -143,6 +144,7 @@ export function CardPanel({ held, workspace, board, card: id, onClose, onOpen }:
 					<div className={styles.details}>
 						<ErrorLine text={action.error ?? error} />
 						<Title card={card} held={held} key={`title-${card.id}`} run={run} />
+						<ChangeLink board={board} card={card} held={held} workspace={workspace} />
 						<Needs card={card} detail={detail} held={held} key={`needs-${card.id}`} run={run} />
 						<Words card={card} detail={detail} held={held} key={`words-${card.id}`} />
 						<Facts byId={byId} card={card} held={held} onOpen={onOpen} run={run} />
@@ -324,19 +326,21 @@ function PullRequest({ url }: { url: string }) {
 }
 
 /** What should change: words and pictures, sent to the agent as one message. */
-function Changes({ held, card, close }: { held: BoardHeld; card: Card; close: () => void }) {
+export function Changes({ held, card, close }: { held: BoardHeld; card: Card; close: () => void }) {
 	const t = useT();
 	const draft = useDraft(held, `${card.id}:changes`);
 	const action = useAction(held);
 	const write = held.can.write;
+	const notes = useUnsent(held, card.id).length;
+	const empty = draft.empty && notes === 0;
 	const submit = () => {
-		if (draft.empty || draft.uploading || write === undefined) return;
+		if (empty || draft.uploading || write === undefined) return;
 		void action
 			.run((ctx) =>
 				write.requestChanges(
 					{
 						card: card.id,
-						text: draft.text.trim() || "See the attached files.",
+						text: draft.text.trim() || (draft.files.length > 0 ? "See the attached files." : ""),
 						files: draft.files.map((file) => file.id),
 					},
 					ctx,
@@ -365,11 +369,12 @@ function Changes({ held, card, close }: { held: BoardHeld; card: Card; close: ()
 			placeholder={t("whatChanges")}
 			rows={3}
 		>
+			{notes === 0 ? null : <span className={styles.quiet}>{t("unsentNotes", notes)}</span>}
 			<span className={styles.grow} />
 			<Button hierarchy="tertiary" onClick={close}>
 				{t("cancel")}
 			</Button>
-			<Button disabled={draft.empty || draft.uploading || action.pending} hierarchy="primary" onClick={submit}>
+			<Button disabled={empty || draft.uploading || action.pending} hierarchy="primary" onClick={submit}>
 				{t("sendChanges")}
 			</Button>
 		</Composer>

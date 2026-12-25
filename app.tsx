@@ -41,6 +41,7 @@ import { byIdOf } from "./card-actions.tsx";
 import { CardPanel } from "./card-panel.tsx";
 import { ago, shownOf, useT } from "./card-state.ts";
 import { inColumn, markOf, queueOf, todoOf } from "./cards.ts";
+import { ChangesPage } from "./changes-view.tsx";
 import { BoardApp, BoardKind, type Card, type CardId, CardSessions, STAGES } from "./contract.ts";
 import { InboxScreen, useInboxCount } from "./inbox-view.tsx";
 import { OrchestratorPanel } from "./orchestrator-panel.tsx";
@@ -50,6 +51,7 @@ import { BoardSettings } from "./settings-view.tsx";
 export type AppRoute =
 	| { readonly kind: "main" }
 	| { readonly kind: "card"; readonly card: CardId }
+	| { readonly kind: "changes"; readonly card: CardId }
 	| { readonly kind: "settings" }
 	/** The board with its orchestrator beside it. */
 	| { readonly kind: "orchestrator" }
@@ -64,6 +66,8 @@ export const appRoute: RouteShape<AppRoute> = {
 		const [first, second] = segments;
 		if (first === "~card" && second !== undefined && segments.length === 2)
 			return { value: { kind: "card", card: second }, inner: [] };
+		if (first === "~changes" && second !== undefined && segments.length === 2)
+			return { value: { kind: "changes", card: second }, inner: [] };
 		if (first === "~settings" && segments.length === 1) return { value: { kind: "settings" }, inner: [] };
 		if (first === "~orchestrator" && segments.length === 1) return { value: { kind: "orchestrator" }, inner: [] };
 		if (first === "~all" && segments.length === 1) return { value: { kind: "all" }, inner: [] };
@@ -81,6 +85,8 @@ export const appRoute: RouteShape<AppRoute> = {
 				return [];
 			case "card":
 				return ["~card", value.card];
+			case "changes":
+				return ["~changes", value.card];
 			case "settings":
 				return ["~settings"];
 			case "orchestrator":
@@ -692,6 +698,15 @@ export function Board({
 		else if (card === undefined) route.go({ kind: "card", card: next });
 		else route.replace({ kind: "card", card: next });
 	};
+	if (route.value.kind === "changes")
+		return (
+			<ChangesPage
+				card={route.value.card}
+				held={held}
+				key={route.value.card}
+				onClose={() => route.go({ kind: "card", card: route.value.kind === "changes" ? route.value.card : "" })}
+			/>
+		);
 	if (route.value.kind === "settings")
 		return (
 			<div className={styles.settingsPage}>

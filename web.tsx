@@ -121,6 +121,15 @@ function ReviewForm({ input, workspace, canAnswer, pending, answer }: ReviewProp
 					className={styles.link}
 					href={links.href(
 						{ kind: "thing", workspace, thing: input.board as never },
+						{ kind: "app", app: BoardApp, piece: ["~changes", input.card] },
+					)}
+				>
+					{t("seeChanges")}
+				</a>
+				<a
+					className={styles.link}
+					href={links.href(
+						{ kind: "thing", workspace, thing: input.board as never },
 						{ kind: "app", app: BoardApp, piece: ["~card", input.card] },
 					)}
 				>

@@ -22,6 +22,12 @@ when one is offered, asks, gets stuck or is done. It may send work back (three t
 questions, and land cards where the board lets agents land. What it goes by is yours to write: the pencil opens its
 instructions, like an AGENTS.md that agents can't change.
 
+**Changes**: the numbers on a card (3 files +8 −6) open everything it changed on one page, uncommitted work too. Press **+**
+beside a line, or drag over several, to comment. Comments wait until you press **Request changes** (or answer the card in
+any other way) and go to the agent together. **Viewed** folds a file until it changes again. After landing, the same page
+shows what landed. While an agent works, the page says when there is more to show. Files over 300 kB and binary ones are
+listed, not shown.
+
 **Inbox** has every request in Pi that waits for you, of cards or not, and answers them in place.
 
 The sidebar shows under each board what its agents are doing right now. **Other sessions** are those of no card.
@@ -60,7 +66,7 @@ counts. A folder outside the project (`../name`) avoids it.
 `mitsuhiko__kanbanestrator__board`, for every session at or below a place with a board:
 
 - `make`, `cards`, `card`, `create`, `edit`, `start`, `comment`, `attach`, `attachment`
-- in the board's orchestrator: `run`, `send-back`, `answer`, and `land-card` where the board allows it
+- in the board's orchestrator: `run`, `send-back`, `note` (a comment on lines), `answer`, and `land-card` where the board allows it
 - on the card a session belongs to: `progress`, `ready`, `block`, `finish`, and `land` where the board allows it
 
 ## Who may do what
@@ -93,6 +99,7 @@ Needs a Pi Roam checkout at `../pi`.
 ```sh
 npm install --ignore-scripts && ./scripts/link-dev.sh
 npm run format
+npm run viewer   # after a change in the diff viewer's source or a new @pierre/diffs
 npm run check
 npm test
 ```

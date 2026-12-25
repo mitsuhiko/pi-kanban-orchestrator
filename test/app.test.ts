@@ -428,3 +428,98 @@ await tools.bash({ command: "sleep 100" }); return 1;`);
 	);
 	await shot("guide");
 });
+
+it("reads a card's changes, comments on a line and sends it back", { timeout: 60_000 }, async () => {
+	const { browser } = page;
+	sh(`mkdir -p src docs && cat > src/cart.ts <<'E'
+export type Item = { name: string; price: number };
+
+/** What everything costs. */
+export function total(items: Item[]): number {
+	let sum = 0;
+	for (const item of items) sum += item.price;
+	return sum;
+}
+E
+echo "# Shop" > docs/shop.md && git add . && git commit -qm cart`);
+	await makeBoard(`
+if (mine.stage === "working") {
+	await tools.bash({ command: \`cat > src/cart.ts <<'E'
+export type Item = { name: string; price: number; count: number };
+
+/** What everything costs, with the discount taken off. */
+export function total(items: Item[], discount = 0): number {
+	const sum = items.reduce((all, item) => all + item.price * item.count, 0);
+	return sum * (1 - discount);
+}
+E
+printf '# Shop\\n\\nPrices count **every** item.\\n' > docs/shop.md; echo '{ "rate": 0.1 }' > src/discount.json; git add . && git commit -qm discount\` });
+	await ${NS}ready({ board, card: mine.id, summary: "The cart counts items and takes a **discount**.\\n\\n- \`total\` has a second parameter\\n- Documented in the shop's page" });
+}
+return 1;`);
+	await create([{ title: "Discounts in the cart", begin: "now" }]);
+	await waitCards((cards) => cards.some((card) => card.stage === "review" && card.run === "idle"), "the offer");
+	await page.open(boardAddress());
+	await browser.wait('document.querySelector("[data-card] [data-changes-link]")?.innerText.includes("3 files")');
+	await shot("counts");
+	await browser.click("[data-card] [data-changes-link]");
+	await browser.wait('document.querySelector("[data-changes-page] diffs-container") !== null');
+	const inView = (test: string) =>
+		`[...document.querySelectorAll("diffs-container")].some((e) => { const r = e.shadowRoot; return ${test}; })`;
+	await browser.wait(inView('r.textContent.includes("discount = 0")'));
+	// Colored, although the page refuses inline styles: a token has another color than plain text.
+	await browser.wait(
+		inView('new Set([...r.querySelectorAll("[data-line] span")].map((s) => getComputedStyle(s).color)).size > 2'),
+	);
+	await shot("changes");
+	// A comment from the button beside a line, under real presses.
+	const line = await browser.evaluate<{ x: number; y: number }>(
+		`(() => { for (const e of document.querySelectorAll("diffs-container")) for (const l of e.shadowRoot.querySelectorAll("[data-line]")) if (l.textContent.includes("return sum * (1")) { const b = l.getBoundingClientRect(); return { x: b.x + 40, y: b.y + b.height / 2 }; } })()`,
+	);
+	assert.ok(line);
+	await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: line.x, y: line.y });
+	const plus = inView('r.querySelector("[data-utility-button]") !== null');
+	await browser.wait(plus);
+	const at = await browser.evaluate<{ x: number; y: number }>(
+		`(() => { for (const e of document.querySelectorAll("diffs-container")) { const b = e.shadowRoot.querySelector("[data-utility-button]")?.getBoundingClientRect(); if (b?.width) return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; } })()`,
+	);
+	for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+		await browser.call("Input.dispatchMouseEvent", {
+			type,
+			...at,
+			button: type === "mouseMoved" ? "none" : "left",
+			clickCount: 1,
+		});
+	await browser.type("[data-writing] textarea", "Round this to cents.");
+	await shot("comment");
+	await press("Add comment");
+	await browser.wait('document.querySelector("[data-note]")?.innerText.includes("Round this to cents.")');
+	await browser.click('[data-slot="after:docs/shop.md"] input');
+	await browser.wait(has("1 of 3 viewed"));
+	await press("In one column");
+	await shot("changes-commented");
+	await browser.colorScheme("dark");
+	await shot("changes-dark");
+	await browser.colorScheme("light");
+	assert.ok(
+		!(await browser.evaluate<boolean>(inView('r.querySelector("kb-style")?.getBoundingClientRect().height > 0'))),
+	);
+	await browser.size(PHONE);
+	await shot("changes-phone");
+	await browser.size(DESKTOP);
+	await browser.click("[data-changes-page] [data-changes]");
+	await browser.wait(has("1 comment goes to the agent with this."));
+	await press("Send to the agent");
+	await asOwner(async (ctx) => {
+		const ref = await ctx.get(BoardKind.contract, { workspace: project, thing: board });
+		const read = withTicks(ref, "read")!;
+		await until(read.notes, (now) => now[0]?.sent === true, within("the comment", ctx));
+		assert.match(read.notes.value[0]!.quote, /return sum \* \(1 - discount\)/);
+	});
+	assert.deepEqual(
+		await browser.evaluate(
+			"performance.getEntriesByType('resource').filter((e) => e.name.includes('/viewer/') && e.responseStatus >= 400).length",
+		),
+		0,
+	);
+});
