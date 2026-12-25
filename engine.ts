@@ -687,7 +687,10 @@ class Engine {
 					this.#once(row, () => ({ body: { run, asking: false, ...(cleared ? { problem: null } : {}) } }));
 				continue;
 			}
-			if (body.run === run && !answered && !body.asking) continue;
+			// While a job runs, its end decides what comes next: judged right after it, never on what was before.
+			if (body.job !== null) continue;
+			// An open question stays until its answer starts a run: no need to wake the session to ask again.
+			if (body.run === run && !answered) continue;
 			if (this.#reacting.has(row.card)) continue;
 			await this.#judge(row, run, now, root).catch((error: unknown) =>
 				this.#report(`card ${row.card}'s session`, error),
@@ -697,7 +700,7 @@ class Engine {
 
 	/** A session stopped working: what that means for its card. */
 	async #judge(row: StoredCard, run: Card["run"], facts: SessionSummary, root: Root): Promise<void> {
-		const working = row.body.stage === "working" && row.body.job === null;
+		const working = row.body.stage === "working";
 		const asking =
 			run === "idle" && working
 				? await (await root.get(CardAgent, { session: row.body.session! })).asking({}, root)
@@ -706,9 +709,11 @@ class Engine {
 			await root.get(BoardStore, {}),
 			keyOf(row),
 			({ body, inner }) => {
+				// Something happened since the session was asked: the next look judges the card as it is then.
+				if (body.job !== null || (body.stage === "working") !== working) return undefined;
 				const base = { run, asking };
 				const judged = Math.max(inner.judged, facts.answeredAt);
-				if (body.stage !== "working" || body.job !== null || body.archived) {
+				if (!working || body.archived) {
 					if (body.run === run && body.asking === asking && inner.judged === judged) return undefined;
 					return { body: base, inner: { judged } };
 				}

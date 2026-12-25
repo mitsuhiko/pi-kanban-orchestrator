@@ -333,3 +333,28 @@ await ${NS}land({ board, card: mine.id, summary: "Done" }); return 1;`,
 	assert.equal(sh("cat c"), "b");
 	assert.equal(sh("git log --format=%s"), "Two\nOne\nfirst");
 });
+
+it("goes on where it was after a restart, in the middle of a start and of a landing", async () => {
+	await script([
+		turn(
+			`await tools.bash({ command: "echo b > b && git add . && git commit -qm x" }); await ${NS}ready({ board, card: mine.id, summary: "Done" }); return 1;`,
+		),
+		"Offered.",
+	]);
+	const id = await as(owner, async (ctx) => {
+		const { write, settings } = await held(ctx);
+		await settings.configure({ config: { ...FIRST_CONFIG, setup: ["sleep 2"], checks: ["sleep 2"] } }, ctx);
+		return (await write.create({ cards: [plain("Card", { begin: "now" })] }, ctx))[0]!;
+	});
+	await waitCard(id, (card) => card.job?.step === "setup", "the setup");
+	t = await t.restart(context);
+	const offered = await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
+	assert.equal((await transcript(offered.session!)).match(/You are the agent for this Kanban card/g)?.length, 1);
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
+	await waitCard(id, (card) => card.job?.step === "checking", "the checks");
+	t = await t.restart(context);
+	const done = await waitCard(id, (card) => card.stage === "done" && card.job === null, "the landing");
+	assert.equal(done.problem, null);
+	assert.equal(sh("git log --format=%s"), "Card\nfirst");
+	assert.ok(!existsSync(offered.worktree));
+});
