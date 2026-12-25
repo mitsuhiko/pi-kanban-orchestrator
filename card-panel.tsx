@@ -47,6 +47,7 @@ function useDetail(
 	run.current = action.overlap;
 	const read = held.can.read;
 	const id = card?.id;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the counts and `changedAt` say that something new is there to read.
 	useEffect(() => {
 		if (id === undefined || read === undefined) return;
 		let current = true;
@@ -75,6 +76,7 @@ export function CardPanel({ held, workspace, board, card: id, onClose, onOpen }:
 	// An open question is answered where it was asked.
 	const asks = mark?.mark === "asking";
 	const [tab, setTab] = useState<"card" | "agent">(asks ? "agent" : "card");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another card starts on its own tab.
 	useEffect(() => setTab(asks ? "agent" : "card"), [id, asks]);
 	if (card === undefined || mark === undefined)
 		return (
@@ -649,6 +651,7 @@ function Thread({
 	byId: ReadonlyMap<CardId, Card>;
 }) {
 	const t = useT();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the times are as of the thread's last read.
 	const now = useMemo(() => Date.now(), [detail]);
 	return (
 		<section aria-label={t("thread")} className={styles.block}>

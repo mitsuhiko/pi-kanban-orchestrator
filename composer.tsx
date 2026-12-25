@@ -120,6 +120,7 @@ export function Composer({
 	const picker = useRef<HTMLInputElement>(null);
 	const [over, setOver] = useState(false);
 	// As tall as its words, up to the stylesheet's bound.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: its height follows its words.
 	useLayoutEffect(() => {
 		const element = field.current;
 		if (element === null) return;
@@ -131,6 +132,7 @@ export function Composer({
 	}, [autoFocus, field]);
 	const pasted = (list: FileList | undefined): File[] => [...(list ?? [])];
 	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: only files are dropped here; the button in its foot picks them too.
 		<div
 			className={styles.composer}
 			data-over={over ? "" : undefined}

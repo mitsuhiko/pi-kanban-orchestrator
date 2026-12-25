@@ -248,6 +248,7 @@ function Inbox() {
 	const run = useRef(action.overlap);
 	run.current = action.overlap;
 	const plain = held?.plain;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new revision says to count again.
 	useEffect(() => {
 		if (plain === undefined) return;
 		let current = true;

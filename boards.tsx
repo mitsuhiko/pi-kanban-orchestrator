@@ -119,6 +119,7 @@ function Watched({
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const cards = held?.data.cards;
 	const info = held?.data.info;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: told again whenever what the board shows changed.
 	useEffect(() => {
 		if (held === undefined) return;
 		told.board(thing, { workspace, place, thing, name, held });

@@ -274,6 +274,7 @@ export function BoardScreen({ held, workspace, board, name, open, onOpen, onSett
 				</details>
 			)}
 			{undo === undefined ? null : (
+				// biome-ignore lint/a11y/useSemanticElements: an output is for a form's result; this says what was just done.
 				<div className={styles.undo} role="status">
 					<span>{undo.text}</span>
 					<button
@@ -421,6 +422,7 @@ const Tile = memo(function Tile({
 				onOpen(card.id);
 			}}
 			ref={seen.ref}
+			// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: it opens the card, and holds buttons of its own, which a button may not.
 			role="button"
 			tabIndex={0}
 		>

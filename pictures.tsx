@@ -42,6 +42,7 @@ export function usePicture(held: BoardHeld, file: FileId | null): string | undef
 	const action = useAction(held);
 	const run = useRef(action.overlap);
 	run.current = action.overlap;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the file decides what is read; a new hold of the same board reads the same one.
 	useEffect(() => {
 		if (file === null) return;
 		let entry = loaded.get(file);
