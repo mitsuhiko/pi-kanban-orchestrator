@@ -1,0 +1,84 @@
+# Kanbanestrator
+
+Run a project from its Kanban board, people and agents together. Every started card gets an agent of its own in a git
+worktree of its own. Landing the card merges the work and removes the worktree.
+
+[DESIGN.md](DESIGN.md) says why it works the way it does.
+
+## Use
+
+1. Make a project in Coding, for a folder with a git repository.
+2. Open **Kanbanestrator** (Home's tile, or Switch app) and press **Add a board**. The board takes the project's folder.
+3. Write what should be done and press Enter. The first line is the title. Paste screenshots into the same field.
+   ⌘ Enter starts the card right away.
+4. **To do** collects what needs you: questions, reviews, stuck cards and your own cards. **Land** merges a card into the
+   base branch. **Request changes** sends it back to its agent.
+
+`c` jumps to the new-card field, the arrow keys move between cards, Enter opens one, Escape closes it.
+
+## How cards move
+
+| Stage | What it means |
+| --- | --- |
+| Backlog | Nothing exists yet but the card |
+| Working | It has a branch, a worktree and a session; a person's own card has none of them |
+| Review | The agent offers its work |
+| Done | Landed. The worktree and branch are gone, the session moved to the project folder |
+
+Columns belong to a stage. Add more in the board's settings; what happens to a card depends on the stage alone.
+
+An agent that stops without offering its card or asking anything is reminded once. After that the card is **Stalled** and
+shows in To do.
+
+## Settings of a board
+
+The branch to land in, as one commit, a merge or a rebase; locally, pushed to `origin`, or as a GitHub pull request
+(needs `gh`, signed in). Commands to set up a worktree and to check the merged result. Whether agents may land on their own.
+Where worktrees go: `.worktrees` in the project by default, kept out of `git status`.
+
+With worktrees inside the project, agents get the project's AGENTS.md and the worktree's. They are told the worktree's
+counts. A folder outside the project (`../name`) avoids it.
+
+## For agents
+
+`mitsuhiko__kanbanestrator__board`, for every session at or below a place with a board:
+
+- `make`, `cards`, `card`, `create`, `edit`, `start`, `comment`, `attach`, `attachment`
+- on the card a session belongs to: `progress`, `ready`, `block`, `finish`, and `land` where the board allows it
+
+## Who may do what
+
+| Role | May |
+| --- | --- |
+| Viewer | read cards, threads and files |
+| Participant | make and change cards, comment, start, request changes |
+| Editor | land, archive, change settings |
+
+Agents can't change settings, archive cards or discard work.
+
+## What it never does
+
+- Merge in the project folder: conflicts and checks happen in the card's worktree.
+- Overwrite your uncommitted changes: git refuses the landing if they overlap, and the card says which files.
+- Remove work that didn't land without a person's yes. Ignored files that look like yours (`.env`, databases) are named
+  before they go, unless they equal the project's.
+
+## Limits
+
+- Files are in Pi's data folder. Pi's backup doesn't include them.
+- A worktree is no sandbox: agents can reach the rest of the machine as in any session.
+- Descriptions are edited by one person at a time; the last save wins.
+
+## Develop
+
+Needs a Pi Roam checkout at `../pi`.
+
+```sh
+npm install --ignore-scripts && ./scripts/link-dev.sh
+npm run format
+npm run check
+npm test
+```
+
+The tests use real git repositories, a real Pi with scripted agents, and Chrome. The app's screenshots land in
+`/tmp/pi-roam-shots`.

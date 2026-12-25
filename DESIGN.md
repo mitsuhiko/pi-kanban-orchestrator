@@ -1,6 +1,22 @@
 # Kanban orchestrator for Pi Roam: design
 
-Status: design settled except for the points in section 17. Nothing is implemented.
+Status: version 0.1.0 is built. The box below says where it differs from this design; the README says how to use it.
+
+> **Built differently**
+>
+> - Files travel in pieces over the board's own methods, not over an HTTP route. Access is then the board's, with nothing
+>   to sign.
+> - A card may only wait for cards of its own board.
+> - Card descriptions are ordinary text, saved whole, not edited live by several people.
+> - Cards that need you are highlighted, not moved to the top of their column, which would undo the order people chose.
+> - Columns can already be renamed, added and removed in the settings.
+> - Ends of runs are read from the sessions' states on the server, which covers answered, failed and stopped runs alike.
+>
+> **Not built yet**
+>
+> - Seeing who else looks at a card or types, marking up screenshots, small previews of pictures, exporting a board.
+> - Stopping terminals that still run in a worktree before it is removed.
+> - Pull requests are written but were never run against GitHub.
 
 Constraint: **Roam is not changed.** Everything here uses what plugins can do today. Section 15 lists each limit we hit and
 how we live with it.
