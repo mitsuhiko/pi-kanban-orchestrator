@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,6 +20,7 @@ import {
 	ThingsList,
 	until,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -41,16 +42,6 @@ import {
 import { type BoardId, BoardKind, type Card, type CardId, FIRST_CONFIG, type NewCard } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
-	devDependencies: Record<string, string>;
-};
-// A local release keeps its built-ins in the separate install tree (as the package's own copy is what tests import).
-const localPi = manifest.devDependencies["@earendil-works/pi-roam"] ?? "";
-const RELEASE = localPi.startsWith("file:")
-	? join(dirname(localPi.slice(5)), "../install/node_modules/@earendil-works/pi-roam")
-	: undefined;
-const FAUX = RELEASE === undefined ? TEST_MODEL_PROVIDER : join(RELEASE, "src/api/v1/testing/faux-model-provider");
-
 /** A 1x1 PNG. */
 const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -74,13 +65,7 @@ beforeEach(async () => {
 	sh(
 		"git init -q -b main && git config user.name T && git config user.email t@example.com && echo one > a && git add . && git commit -qm first",
 	);
-	t = await testServer(
-		{
-			plugins: RELEASE === undefined ? [ROOT, FAUX] : [ROOT],
-			...(RELEASE === undefined ? {} : { builtIn: join(RELEASE, "plugins"), shipped: [FAUX] }),
-		},
-		context,
-	);
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
 	await t.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -118,7 +103,7 @@ async function script(answers: readonly string[]): Promise<void> {
 	await as(owner, async (ctx) => {
 		const provider = await testModelProvider(t, { workspace: project, by: owner, script: answers }, ctx);
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-		const list = await ctx.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "" });
+		const list = await ctx.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "here" });
 		const [row] = (await until(list.list, (now) => now.rows.length > 0, within("the defaults", ctx))).rows;
 		const defaults = await ctx.get(SessionDefaultsKind.contract, {
 			workspace: project,
@@ -153,11 +138,12 @@ async function waitCard(id: CardId, test: (card: Card) => boolean, what: string)
 					last = now.find((card) => card.id === id);
 					return last !== undefined && test(last);
 				},
-				within(what, ctx),
+				withAbortSignal(AbortSignal.timeout(30_000), ctx),
 			);
 			return all.find((card) => card.id === id)!;
 		} catch (error) {
-			throw new Error(`${what}: ${JSON.stringify(last)}`, { cause: error });
+			const said = last?.session ? await transcript(last.session) : "";
+			throw new Error(`${what}: ${JSON.stringify(last)}\n${said.slice(-3000)}`, { cause: error });
 		}
 	});
 }

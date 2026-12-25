@@ -21,7 +21,7 @@
 		"@earendil-works/pi-roam": "^1.10.0"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-roam": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-roam-1.10.0.tgz",
+		"@earendil-works/pi-roam": "file:../pi/apps/roam",
 		"@biomejs/biome": "2.3.5",
 		"@testing-library/dom": "10.4.2",
 		"@testing-library/user-event": "14.6.14",
@@ -29,20 +29,10 @@
 		"jsdom": "31.0.1",
 		"typescript": "7.1.1-rc"
 	},
-	"overrides": {
-		"@earendil-works/pi-schema": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-schema-1.10.0.tgz",
-		"@earendil-works/pi-telemetry": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-telemetry-1.10.0.tgz",
-		"@earendil-works/chord": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-chord-1.10.0.tgz",
-		"@earendil-works/pi-ai": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-ai-1.10.0.tgz",
-		"@earendil-works/pi-codemode": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-codemode-1.10.0.tgz",
-		"@earendil-works/pi-durable": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-durable-1.10.0.tgz",
-		"@earendil-works/pi-env": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-env-1.10.0.tgz",
-		"@earendil-works/pi-mcp": "file:/Users/mitsuhiko/pi-roam-release/tarballs/earendil-works-pi-mcp-1.10.0.tgz"
-	},
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
+		"test": "node --conditions=source --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+		"test:page": "node --conditions=source --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
 	}
 }

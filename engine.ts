@@ -30,7 +30,7 @@ import { makeWorkspace, RequestOutcomeOf, ServerRuntime, Things } from "@earendi
 import { MachineConnections, type MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { BOARD, entry, event, moved, problem } from "./cards.ts";
-import type { BoardId, Card, CardId, Job, Problem } from "./contract.ts";
+import type { BoardId, Card, CardFile, CardId, Job, Problem } from "./contract.ts";
 import { IMAGE_TYPES } from "./contract.ts";
 import { FileBox } from "./files.ts";
 import {
@@ -194,7 +194,7 @@ class Engine {
 			if (body.stage === "backlog" && body.autoStart && body.worker === "agent" && body.problem === null)
 				this.#once(row, ({ body: now }) =>
 					now.stage === "backlog" && now.autoStart && now.job === null && !now.archived
-						? { body: { autoStart: false, job: newJob("start") } }
+						? { body: { ...moved(now, board.statuses, "working"), autoStart: false, job: newJob("start") } }
 						: undefined,
 				);
 			else if (inner.waiting && body.stage === "working")
@@ -401,7 +401,7 @@ class Engine {
 				board: at.board,
 				author: "Kanban board",
 				text,
-				pictures: files.filter((file) => IMAGE_TYPES.includes(file.mime)),
+				pictures: picturesOf(files),
 				requestId: `assignment:${at.card}`,
 			},
 			root,
@@ -714,7 +714,7 @@ class Engine {
 				}
 				if (run === "failed")
 					return {
-						body: { ...base, problem: problem("agent", facts.reason ?? "The agent's run failed.") },
+						body: { ...base, problem: problem("agent", failure(facts.reason)) },
 						inner: { judged },
 					};
 				if (run === "stopped")
@@ -786,7 +786,7 @@ class Engine {
 								? "Another agent on the card"
 								: "Kanban board",
 					text: listed === "" ? next.text : `${next.text}\n\nAttached to card ${at.card}:\n${listed}`,
-					pictures: files.filter((file) => IMAGE_TYPES.includes(file.mime)),
+					pictures: picturesOf(files),
 					requestId: `entry:${next.id}`,
 				},
 				root,
@@ -848,12 +848,24 @@ class Engine {
 	}
 }
 
+/** The files an agent gets as pictures. */
+function picturesOf(files: readonly CardFile[]) {
+	return files.filter((file) => IMAGE_TYPES.includes(file.mime)).map(({ id, name, mime }) => ({ id, name, mime }));
+}
+
 function keyOf({ board, card }: At): At {
 	return { board, card };
 }
 
 export function newJob(kind: Job["kind"], work?: Job["work"]): Job {
 	return { kind, step: "queued", since: epochNow(), ...(work === undefined ? {} : { work }) };
+}
+
+/** Why an agent's run failed, for people. */
+function failure(reason: string | undefined): string {
+	if (reason === "no_model")
+		return "The agent has no model. Choose one in the project's session defaults for new cards, or in this card's session, then retry.";
+	return `The agent's run failed${reason === undefined ? "" : ` (${reason})`}. Its session says more.`;
 }
 
 function wordsOf(error: unknown): Problem["text"] {

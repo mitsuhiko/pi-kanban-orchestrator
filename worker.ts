@@ -7,6 +7,7 @@ import {
 	allow,
 	arr,
 	bool,
+	type Context,
 	type Ctx,
 	constant,
 	contribute,
@@ -27,6 +28,7 @@ import {
 	type WorkspaceId,
 	WorkspaceId as WorkspaceIdSchema,
 } from "@earendil-works/pi-roam/v1";
+import { type ConversationKey, conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionTypeName } from "@earendil-works/pi-roam/v1/mentions";
 import { chord, type ExecutionEnv, raiseAsAgents, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -35,8 +37,10 @@ import {
 	getThingWith,
 	MAKER_NOTE,
 	makeAsAgents,
+	type OpenHarness,
 	SessionHarness,
 	type SessionObjects,
+	SessionSettings,
 	thingHarness,
 	thingTools,
 	WORKSPACE_FROM,
@@ -64,6 +68,11 @@ const PICTURES = 6;
 const PICTURE_MAX = 15 * 1024 * 1024;
 
 type Root = Ctx<PiRoamPrincipal>;
+type SettingsNow =
+	| { readonly known: true; readonly main: ConversationKey; readonly model: unknown }
+	| { readonly known: false }
+	| undefined
+	| null;
 type Board = Reference<typeof BoardKind.contract>;
 
 export default defineFacet((host, self) => {
@@ -468,6 +477,22 @@ function land() {
 	});
 }
 
+/** How long a new session may take to get its model, and how often to look. */
+const MODEL_MS = 15_000;
+const MODEL_LOOK_MS = 100;
+
+/**
+ * Waits until the session's agent has its model: a session made a moment ago may be ready before its providers' models
+ * arrived, and a message placed then fails with `no_model`. One that gets none goes on, so the failure is said.
+ */
+async function modelled(open: OpenHarness, settings: SettingsNow, ctx: Context): Promise<void> {
+	if (settings?.known !== true || settings.model === null) return;
+	const conversation = await open.durable.conversation(conversationId(settings.main), ctx);
+	const end = Date.now() + MODEL_MS;
+	while (conversation !== undefined && (await conversation.agent(ctx)).model === undefined && Date.now() < end)
+		await new Promise((resolve) => setTimeout(resolve, MODEL_LOOK_MS));
+}
+
 /** The mention a picture in a message is placed as. */
 const PICTURE = boardPlugin.id("picture") as unknown as MentionTypeName;
 
@@ -477,9 +502,12 @@ function serveCardAgent(host: FacetHost<PiRoamPrincipal>): void {
 		({ session }, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const runtime = self.registry(WorkerRuntime);
+			const settings = self.registry(SessionSettings);
 			return {
 				say: async ({ board: id, author, text, pictures, requestId }, ctx) => {
 					const open = (await until(harness, (value) => value !== undefined, ctx))!;
+					await open.ready(ctx);
+					await modelled(open, settings.value, ctx);
 					await open.submit(
 						undefined,
 						{
