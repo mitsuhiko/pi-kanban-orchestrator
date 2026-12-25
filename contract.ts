@@ -44,13 +44,20 @@ export type Stage = Static<typeof Stage>;
 export const Status = obj({ id: str({ min: 1, max: 60 }), name: str({ min: 1, max: 60 }), stage: Stage });
 export type Status = Static<typeof Status>;
 
-/** A new board's columns: one per stage. */
+/** A new board's columns: one per stage, and the one for cards given up. */
 export const FIRST_STATUSES: readonly Status[] = [
 	{ id: "backlog", name: "Backlog", stage: "backlog" },
 	{ id: "working", name: "Working", stage: "working" },
 	{ id: "review", name: "Review", stage: "review" },
 	{ id: "done", name: "Done", stage: "done" },
+	{ id: "abandoned", name: "Abandoned", stage: "done" },
 ];
+
+/**
+ * The column of cards given up, by its id: every board has it, last, whatever it is called. Its cards are over, so their
+ * stage is `done`, but nothing of them landed: a card that waits for one waits on.
+ */
+export const ABANDONED = "abandoned";
 
 // ---------------------------------------------------------------- settings
 

@@ -23,6 +23,7 @@ import { makeWorkspace, ServerRuntime, SessionAccess, Things, thingServer } from
 import { MachineConnections, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { SessionControl, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	ABANDONED,
 	AT_ONCE,
 	type Author,
 	type BoardId,
@@ -42,7 +43,19 @@ import {
 } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { CardAgent } from "../own.ts";
-import { entry, event, excerptOf, hasCycle, moved, newCard, orderFor, takesPlace, unblocked } from "../shared/cards.ts";
+import {
+	entry,
+	event,
+	excerptOf,
+	hasCycle,
+	isAbandoned,
+	isDone,
+	moved,
+	newCard,
+	orderFor,
+	takesPlace,
+	unblocked,
+} from "../shared/cards.ts";
 import { withNotes } from "../shared/notes.ts";
 import { DEFAULT_GUIDE } from "../shared/orchestrator.ts";
 import { readChanges, readTexts } from "./changes.ts";
@@ -446,6 +459,75 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						cardNow(card, ctx),
 					]);
 					const to = row.statuses.find((each) => each.id === status) ?? no("errorColumn");
+					const abandoned = isAbandoned(now.body);
+					if (abandoned && to.id !== ABANDONED) {
+						if (to.stage !== "backlog") no("errorStage");
+						if (caller.kind === "agent") no("errorPeopleOnly");
+						const said = event("Taken up again.", await author(ctx));
+						const order = orderFor(
+							all.map((each) => each.body),
+							status,
+							card,
+							before,
+						);
+						await change(
+							card,
+							({ body }) => {
+								if (body.job !== null) no("errorBusy");
+								if (!isAbandoned(body)) return undefined;
+								// It starts anew, on the branch its work was left on if there was any.
+								return {
+									body: {
+										status,
+										stage: to.stage,
+										order,
+										session: null,
+										run: "none",
+										problem: null,
+										autoStart: false,
+									},
+									inner: { judged: 0, reminded: false, request: "", base: "" },
+									entries: [said],
+								};
+							},
+							ctx,
+						);
+						return null;
+					}
+					if (to.id === ABANDONED && !abandoned) {
+						if (caller.kind !== "person" || !manages) no("errorPeopleOnly");
+						if (now.body.stage === "done") no("errorStage");
+						const said = event("Abandoned.", await author(ctx));
+						const order = orderFor(
+							all.map((each) => each.body),
+							status,
+							card,
+							before,
+						);
+						await change(
+							card,
+							({ body }) => {
+								if (body.job !== null && body.job.kind !== "pr") no("errorBusy");
+								if (body.stage === "done") return undefined;
+								return {
+									body: {
+										status,
+										stage: to.stage,
+										order,
+										job: newJob("cleanup"),
+										problem: null,
+										autoStart: false,
+										asking: false,
+										progress: "",
+									},
+									inner: { waiting: false },
+									entries: [said],
+								};
+							},
+							ctx,
+						);
+						return null;
+					}
 					if (to.stage === "done" && now.body.stage !== "done") {
 						if (caller.kind !== "person" || !manages)
 							throw forbidden("kanbanestrator: landing needs the manage tick", {
@@ -614,7 +696,9 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					const body = { id, title, goal, cards: wanted, state: "active" as const, startedAt: epochNow() };
 					// Written before its cards start, so nothing they do is missed; done ones are no news.
 					const told = Object.fromEntries(
-						wanted.flatMap((card) => (all.get(card)?.stage === "done" ? [[card, "done"]] : [])),
+						wanted.flatMap((card) =>
+							all.get(card)?.stage === "done" ? [[card, isDone(all.get(card)) ? "done" : "abandoned"]] : [],
+						),
 					);
 					await store.addRun({ board, run: id, body, told, seq: 0 }, ctx);
 					for (const card of wanted)
@@ -796,9 +880,10 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					if (statuses !== undefined) {
 						const used = new Set((await store.cardsNow({ board }, ctx)).map((each) => each.body.status));
 						const kept = new Map(statuses.map((status) => [status.id, status]));
-						const whole = ["backlog", "working", "review", "done"].every((stage) =>
-							statuses.some((status) => status.stage === stage),
-						);
+						const whole =
+							["backlog", "working", "review", "done"].every((stage) =>
+								statuses.some((status) => status.stage === stage && status.id !== ABANDONED),
+							) && kept.get(ABANDONED)?.stage === "done";
 						const lost = row.statuses.some(
 							(status) => used.has(status.id) && kept.get(status.id)?.stage !== status.stage,
 						);

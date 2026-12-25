@@ -4,9 +4,9 @@
 import { IconButton } from "@earendil-works/elanor-react";
 import type { Context, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Menu, MoreHorizIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
-import type { Card, CardId, Status } from "../../contract.ts";
+import { ABANDONED, type Card, type CardId, type Status } from "../../contract.ts";
 import { messages } from "../../messages.ts";
-import { inColumn, markOf, takesPlace } from "../../shared/cards.ts";
+import { inColumn, isAbandoned, markOf, takesPlace } from "../../shared/cards.ts";
 import type { BoardHeld } from "../board-hold.ts";
 
 export type Run = (call: (ctx: Context) => Promise<unknown>) => void;
@@ -16,6 +16,9 @@ export function mayMove(card: Card, to: Status, held: BoardHeld): boolean {
 	const { write, manage } = held.can;
 	if (write === undefined || card.archived) return false;
 	if (card.status === to.id) return true;
+	if (isAbandoned(card)) return card.job === null && to.stage === "backlog";
+	if (to.id === ABANDONED)
+		return manage !== undefined && card.stage !== "done" && (card.job === null || card.job.kind === "pr");
 	if (card.job !== null && card.stage !== to.stage) return false;
 	if (card.stage === to.stage) return true;
 	switch (to.stage) {
@@ -92,7 +95,13 @@ export function CardMenu({
 			if (status.id !== card.status && mayMove(card, status, held))
 				add(
 					`to-${status.id}`,
-					status.stage === "done" && card.stage !== "done" ? t("landIt") : t("moveTo", status.name),
+					status.id === ABANDONED
+						? t("abandon")
+						: isAbandoned(card)
+							? t("takeUp")
+							: status.stage === "done" && card.stage !== "done"
+								? t("landIt")
+								: t("moveTo", status.name),
 					() => run((ctx) => write.move({ card: card.id, status: status.id, before: "" }, ctx)),
 				);
 		const above = column[at - 1];

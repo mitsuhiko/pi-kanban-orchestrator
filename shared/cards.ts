@@ -2,6 +2,7 @@
 
 import { type EpochMs, epochNow, invalid, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { Author, Card, CardId, Entry, NewCard, Problem, Someone, Stage, Status } from "../contract.ts";
+import { ABANDONED, FIRST_STATUSES } from "../contract.ts";
 import { messages } from "../messages.ts";
 
 /** The distance new cards keep: room to put others between. */
@@ -13,8 +14,26 @@ export function excerptOf(description: string): string {
 	return line.length > 160 ? `${line.slice(0, 159)}…` : line;
 }
 
+/** Whether a card was given up. */
+export function isAbandoned(card: Pick<Card, "status">): boolean {
+	return card.status === ABANDONED;
+}
+
+/** Whether a card's work is done, not merely over. */
+export function isDone(card: Pick<Card, "stage" | "status"> | undefined): boolean {
+	return card !== undefined && card.stage === "done" && !isAbandoned(card);
+}
+
+/** A board's columns with the one for abandoned cards, last: boards of older versions have none stored. */
+export function withAbandoned(statuses: readonly Status[]): Status[] {
+	const own = statuses.find((status) => status.id === ABANDONED);
+	const first = FIRST_STATUSES.find((status) => status.id === ABANDONED)!;
+	return [...statuses.filter((status) => status.id !== ABANDONED), own ?? first];
+}
+
+/** A stage's first column. A card gets to the abandoned ones by being abandoned alone. */
 export function statusOf(statuses: readonly Status[], stage: Stage): string {
-	const found = statuses.find((status) => status.stage === stage);
+	const found = statuses.find((status) => status.stage === stage && status.id !== ABANDONED);
 	if (found === undefined)
 		throw invalid("args", "kanbanestrator: no column", { message: messages.message("errorColumn") });
 	return found.id;
@@ -88,7 +107,7 @@ export function newCard(
 
 /** Whether every card this one waits for is done. */
 export function unblocked(card: Card, byId: ReadonlyMap<CardId, Card>): boolean {
-	return card.blockedBy.every((id) => byId.get(id)?.stage === "done");
+	return card.blockedBy.every((id) => isDone(byId.get(id)));
 }
 
 /**
@@ -182,7 +201,7 @@ export function markOf(card: Card, byId: ReadonlyMap<CardId, Card>): Mark {
 	if (card.job !== null) return "working";
 	if (card.stage === "review") return "review";
 	if (card.run === "busy") return "running";
-	if (card.stage !== "done" && card.blockedBy.some((id) => byId.get(id)?.stage !== "done")) return "blocked";
+	if (card.stage !== "done" && card.blockedBy.some((id) => !isDone(byId.get(id)))) return "blocked";
 	if (card.stage === "backlog" && card.autoStart) return "queued";
 	return "none";
 }
@@ -200,7 +219,10 @@ export function todoOf(cards: readonly Card[], person: string): Card[] {
 		if (
 			mine &&
 			mark === "blocked" &&
-			card.blockedBy.some((id) => byId.get(id)?.archived && byId.get(id)?.stage !== "done")
+			card.blockedBy.some((id) => {
+				const other = byId.get(id);
+				return other !== undefined && !isDone(other) && (other.archived || isAbandoned(other));
+			})
 		)
 			return 4;
 		if (card.worker !== "agent" && card.worker.person === person && card.stage !== "done" && mark !== "blocked")

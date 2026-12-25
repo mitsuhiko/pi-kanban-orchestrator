@@ -6,6 +6,7 @@ import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { thingHarness, thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BoardKind } from "./contract.ts";
 import { boardPlugin } from "./plugin.ts";
+import { isDone } from "./shared/cards.ts";
 import { orchestratorSection } from "./shared/orchestrator.ts";
 import { cardSection } from "./shared/prompt.ts";
 import { serveCardAgent } from "./worker/card-agent.ts";
@@ -42,7 +43,7 @@ export default defineFacet((host, self) => {
 					if (card !== undefined)
 						return cardSection(
 							card,
-							value.filter((each) => card.blockedBy.includes(each.id) && each.stage !== "done"),
+							value.filter((each) => card.blockedBy.includes(each.id) && !isDone(each)),
 						);
 				}
 				return undefined;
@@ -99,7 +100,7 @@ export default defineFacet((host, self) => {
 	});
 });
 
-const INSTRUCTIONS = `A board has four stages: backlog, working, review, done. A started card gets a session of its own whose agent works in a git worktree on a branch; people look at what it offers and land it.
+const INSTRUCTIONS = `A board has four stages: backlog, working, review, done. A started card gets a session of its own whose agent works in a git worktree on a branch; people look at what it offers and land it. A card in the column \`abandoned\` was given up by people: it is over, but not done, and cards waiting for it still wait. Leave it alone.
 
 To split up work, make several cards in one create call. Say in each description everything its agent needs: it reads the card, not your conversation. Use blockedBy for real dependencies only (\`#1\` is the first card of the same call); a card starts from what its blockers landed. begin is \`now\`, \`when-unblocked\` or \`backlog\` (a person decides): choose \`now\` only for work you were asked to get done. The board lets only a few agents work at once and queues the rest by itself, so never wait for a place or start cards in portions.
 

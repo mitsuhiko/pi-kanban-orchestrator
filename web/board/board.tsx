@@ -12,9 +12,9 @@ import {
 	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
-import { AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "../../contract.ts";
+import { ABANDONED, AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "../../contract.ts";
 import { messages } from "../../messages.ts";
-import { inColumn, orderFor, queueOf } from "../../shared/cards.ts";
+import { inColumn, isAbandoned, orderFor, queueOf } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { byIdOf, CardMenu, isFull, mayMove, type Run } from "../card/actions.tsx";
@@ -87,6 +87,7 @@ export function BoardScreen({
 		const next = column[column.findIndex((each) => each.id === id) + 1]?.id ?? "";
 		if (card.status === status.id && (before === next || before === id)) return;
 		// Starting and landing take their time and say so on the card: only its place shows at once.
+		const toss = status.id === ABANDONED;
 		const shown = { status: status.id, order: orderFor(stored, status.id, id, before) };
 		setMoving((all) => new Map(all).set(id, shown));
 		void action
@@ -98,7 +99,8 @@ export function BoardScreen({
 					if (rest.get(id) === shown) rest.delete(id);
 					return rest;
 				});
-				if (result.kind === "done" && card.stage === status.stage)
+				// Nothing was under way on a card of the backlog: giving it up is a move like any other.
+				if (result.kind === "done" && (card.stage === status.stage || (toss && card.stage === "backlog")))
 					setUndo({
 						text: t("didMove", card.title),
 						back: (ctx) => write.move({ card: id, status: card.status, before: next }, ctx),
@@ -213,6 +215,7 @@ export function BoardScreen({
 								aria-label={status.name}
 								className={styles.column}
 								data-column={status.id}
+								data-slim={status.id === ABANDONED && mine.length === 0 && !narrow ? "" : undefined}
 								data-over={target ? "" : undefined}
 								data-refuses={dragged !== undefined && !takes ? "" : undefined}
 								key={status.id}
@@ -237,7 +240,10 @@ export function BoardScreen({
 								}}
 							>
 								<h2>
-									<span className={styles.stageDot} data-stage={status.stage} />
+									<span
+										className={styles.stageDot}
+										data-stage={status.id === ABANDONED ? ABANDONED : status.stage}
+									/>
 									{status.name}
 									<span className={styles.quiet}>{mine.length}</span>
 									{drag !== undefined || held.can.write === undefined ? null : status.stage === "backlog" ? (
@@ -248,11 +254,15 @@ export function BoardScreen({
 									) : null}
 									{target && dragged !== undefined && dragged.stage !== status.stage ? (
 										<span className={styles.dropHint}>
-											{status.stage === "done"
-												? t("dropToLand")
-												: status.stage === "working" && dragged.stage === "backlog"
-													? t("dropToStart")
-													: null}
+											{status.id === ABANDONED
+												? t("dropToAbandon")
+												: isAbandoned(dragged)
+													? null
+													: status.stage === "done"
+														? t("dropToLand")
+														: status.stage === "working" && dragged.stage === "backlog"
+															? t("dropToStart")
+															: null}
 										</span>
 									) : null}
 								</h2>

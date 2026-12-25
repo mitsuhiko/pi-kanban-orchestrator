@@ -45,6 +45,10 @@ Drag the line beside the sidebar, the file list or an open card to resize it; do
 | Review | The agent offers its work |
 | Done | Landed. The worktree and branch are gone, the session moved to the project folder |
 
+**Abandoned**, the last column, is for cards you give up. Drop one there or pick **Abandon** in its menu: its agent stops, the
+worktree goes, and unfinished work stays on the card's branch. A card that waits for it still waits. **Take it up again** puts
+it back into the backlog, and starting it goes on from that branch.
+
 At most three agents of a board work at once; change the number above Working. Starting more puts cards in the **queue**,
 and the board starts them in the order of their column. **Queue all** does it for a whole column. A card that waits for you
 or for other cards gives its place to the next, so for a moment after your answer one more than the limit may work.

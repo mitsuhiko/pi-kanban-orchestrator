@@ -386,7 +386,7 @@ it(
 			3,
 		);
 		await shot("queue");
-		await press("Clear the queue");
+		await press("Clear queue");
 		await browser.wait(`!${has("2 queued")}`);
 		await browser.click('a[href*="~sessions"]');
 		await browser.wait('document.querySelector("[data-kanban-sessions]") !== null');
@@ -579,4 +579,29 @@ it("drags the side columns to a width that stays", { timeout: 45_000 }, async ()
 	await browser.wait(`Math.round(document.querySelector("${rail}").getBoundingClientRect().width) === ${first}`);
 	await browser.size(PHONE);
 	await browser.wait('document.querySelector("[data-resizer]") === null');
+});
+
+it("abandons a card from its menu, and takes it up again", { timeout: 40_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create([
+		{ title: "Rewrite it all in one go", begin: "backlog" },
+		{ title: "Fix the footer", begin: "backlog" },
+	]);
+	await page.open(boardAddress());
+	await browser.wait('document.querySelectorAll("[data-card]").length === 2');
+	// Empty, it is a strip that fits beside the others, so there is somewhere to drop.
+	const strip = await browser.box("[data-column=abandoned]");
+	assert.ok(strip.x + strip.width <= DESKTOP.width, "in sight without scrolling");
+	await shot("abandoned-empty");
+	await browser.click('[data-card] [aria-label^="More for"]');
+	await browser.click('[data-card-act="to-abandoned"]');
+	const inIt = 'document.querySelector("[data-column=abandoned] [data-card]")';
+	await browser.wait(`${inIt} !== null`);
+	await browser.colorScheme("light");
+	await browser.evaluate(`${inIt}.scrollIntoView()`);
+	await shot("abandoned");
+	await browser.click("[data-column=abandoned] [data-card]");
+	await press("Take it up again");
+	await browser.wait(`${inIt} === null`);
 });

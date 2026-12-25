@@ -575,3 +575,64 @@ it("shows what a card changed, sends comments on lines with the request, and kee
 		assert.equal(files[0]!.newText, "one\n2\nthree\n");
 	});
 });
+
+it("abandons a card: its agent stops, its work stays on its branch, and taking it up goes on from there", async () => {
+	await script([
+		turn(`if (mine.title === "Try") await tools.bash({ command: "echo half > half.txt; sleep 100" }); return 1;`),
+		"Hm.",
+	]);
+	const [id, next, idea] = await as(owner, async (ctx) =>
+		(await held(ctx)).write.create(
+			{
+				cards: [
+					plain("Try", { begin: "now" }),
+					plain("Next", { blockedBy: ["#1"], begin: "when-unblocked" }),
+					plain("Idea"),
+				],
+			},
+			ctx,
+		),
+	);
+	const working = await waitCard(id!, (card) => card.run === "busy" && card.worktree !== "", "the start");
+	for (let i = 0; i < 200 && !existsSync(join(working.worktree, "half.txt")); i++)
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	await as(owner, async (ctx) => {
+		const { read, write } = await held(ctx);
+		const { statuses } = await until(read.info, () => true, ctx);
+		assert.equal(statuses.at(-1)!.id, "abandoned");
+		await write.move({ card: id!, status: "abandoned", before: "" }, ctx);
+	});
+	const over = await waitCard(id!, (card) => card.status === "abandoned" && card.job === null, "the end");
+	assert.deepEqual(
+		[over.stage, over.landed, over.branch, over.problem, over.archived],
+		["done", null, "", null, false],
+	);
+	assert.ok(!existsSync(working.worktree));
+	assert.equal(sh(`git show ${working.branch}:half.txt`), "half");
+	assert.equal(sh("git log --oneline main | wc -l"), "1");
+	await as(owner, async (ctx) => {
+		const { read, write, settings } = await held(ctx);
+		const { entries } = await read.card({ card: id! }, ctx);
+		assert.deepEqual(
+			entries.slice(-2).map((entry) => entry.text),
+			["Abandoned.", `Its work is on the branch ${working.branch}.`],
+		);
+		// What waited for it was not unblocked by giving it up.
+		assert.equal((await waitCard(next!, () => true, "the next")).stage, "backlog");
+		await assert.rejects(write.move({ card: id!, status: "done", before: "" }, ctx), /errorStage/);
+		const { statuses } = await until(read.info, () => true, ctx);
+		await assert.rejects(
+			settings.configure({ statuses: statuses.filter((status) => status.id !== "abandoned") }, ctx),
+			/errorStages/,
+		);
+		// An idea nobody started goes and comes back as easily.
+		await write.move({ card: idea!, status: "abandoned", before: "" }, ctx);
+		await waitCard(idea!, (card) => card.status === "abandoned" && card.job === null, "the idea");
+		await write.move({ card: idea!, status: "backlog", before: "" }, ctx);
+		await write.move({ card: id!, status: "backlog", before: "" }, ctx);
+		await write.start({ card: id! }, ctx);
+	});
+	const again = await waitCard(id!, (card) => card.session !== null && card.worktree !== "", "it to go on");
+	assert.notEqual(again.session, working.session);
+	assert.ok(existsSync(join(again.worktree, "half.txt")));
+});

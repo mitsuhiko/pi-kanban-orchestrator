@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { useRef } from "react";
-import { markOf } from "../../shared/cards.ts";
+import { isAbandoned, isDone, markOf } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { byIdOf } from "../card/actions.tsx";
@@ -152,9 +152,11 @@ export function Runs({ held }: { held: BoardHeld }) {
 				const cards = run.cards.flatMap((id) => byId.get(id) ?? []);
 				const marks = cards.map((card) => markOf(card, byId));
 				const count = (...which: string[]) => marks.filter((mark) => which.includes(mark)).length;
-				const done = cards.filter((card) => card.stage === "done").length;
+				const done = cards.filter(isDone).length;
+				const given = cards.filter(isAbandoned).length;
 				const parts = [
 					t("runDone", done, run.cards.length),
+					...(given > 0 ? [t("runAbandoned", given)] : []),
 					...(count("running", "working") > 0 ? [t("runRunning", count("running", "working"))] : []),
 					...(count("queued", "blocked") > 0 ? [t("queuedCount", count("queued", "blocked"))] : []),
 				];

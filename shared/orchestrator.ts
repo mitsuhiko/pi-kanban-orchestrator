@@ -2,6 +2,7 @@
 // the instructions it starts with. Pure: the worker renders the section, the engine sends the news.
 
 import { type BoardId, type Card, type CardId, type Run, STAGES } from "../contract.ts";
+import { isAbandoned, isDone } from "./cards.ts";
 
 /** What it goes by until people write their own. */
 export const DEFAULT_GUIDE = `## Questions from agents
@@ -22,6 +23,7 @@ const TOOLS = "mitsuhiko__kanbanestrator__board";
 /** What a run is told about, one word per card; anything else is quiet progress. */
 function stateOf(card: Card | undefined): string {
 	if (card === undefined || (card.archived && card.stage !== "done")) return "archived";
+	if (isAbandoned(card)) return "abandoned";
 	if (card.stage === "done") return "done";
 	if (card.problem !== null) return `problem:${card.problem.kind}`;
 	if (card.asking) return "asking";
@@ -46,7 +48,7 @@ export function newsOf(run: Run, told: Readonly<Record<CardId, string>>, cards: 
 		now[id] = state;
 		if (state !== "" && state !== told[id]) news.push(id);
 	}
-	return { news, now, over: Object.values(now).every((state) => state === "done" || state === "archived") };
+	return { news, now, over: Object.values(now).every((state) => ["done", "abandoned", "archived"].includes(state)) };
 }
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
@@ -63,10 +65,11 @@ export function runNews(run: Run, news: readonly CardId[], cards: ReadonlyMap<Ca
 		if (state === "review")
 			return `- ${name} is offered for review, in ${card.worktree || "no worktree"}: ${cut(card.summary, 1_000)}`;
 		if (state === "asking") return `- ${name}: its agent asked a question. Read it in its thread or session.`;
+		if (state === "abandoned") return `- ${name} was abandoned by a person: leave it.`;
 		if (state === "archived") return `- ${name} was archived.`;
 		return `- ${name} is stuck: ${cut(card.problem?.text ?? "", 600)}`;
 	});
-	const done = run.cards.filter((id) => cards.get(id)?.stage === "done").length;
+	const done = run.cards.filter((id) => isDone(cards.get(id))).length;
 	const head = `Run “${run.title}”: ${done} of ${run.cards.length} done.`;
 	const end = over
 		? "\n\nThe run is over. Check it against its goal and tell the people what came of it."
@@ -85,7 +88,8 @@ export function orchestratorSection(given: {
 	const { board, guide, runs, cards, mayLand } = given;
 	const byId = new Map(cards.map((card) => [card.id, card]));
 	const counts = STAGES.map(
-		(stage) => `${cards.filter((card) => card.stage === stage && !card.archived).length} ${stage}`,
+		(stage) =>
+			`${cards.filter((card) => card.stage === stage && !card.archived && !isAbandoned(card)).length} ${stage}`,
 	).join(", ");
 	const active = runs
 		.filter((run) => run.state === "active")

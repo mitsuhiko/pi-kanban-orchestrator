@@ -51,6 +51,7 @@ import {
 } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { boardPlugin } from "../plugin.ts";
+import { withAbandoned } from "../shared/cards.ts";
 
 /** What a card keeps that the board's list doesn't show. */
 const Inner = obj({
@@ -289,7 +290,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			boards: self.queries(
 				boards,
 				{
-					map: (row) => row,
+					map: (row) => ({ ...row, statuses: withAbandoned(row.statuses) }),
 					reads: ["board", "workspace", "owner", "location", "config", "statuses", "numbered", "atOnce"],
 				},
 				{
@@ -439,7 +440,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					});
 					return true;
 				}, ctx),
-			board: ({ board }, ctx) => self.tx(async (tx) => (await tx.get(boards, { board })) ?? null, ctx),
+			board: ({ board }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(boards, { board });
+					return row === undefined ? null : { ...row, statuses: withAbandoned(row.statuses) };
+				}, ctx),
 			putBoard: (row, ctx) =>
 				self.tx(async (tx) => {
 					// Only a board that is still there, and never its numbering (`addCards` owns it) or its limit (`setAtOnce`).

@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { LocationPicker } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useId, useState } from "react";
-import { AT_ONCE_MAX, type BoardInput, type Config, STAGES, type Status } from "../../contract.ts";
+import { ABANDONED, AT_ONCE_MAX, type BoardInput, type Config, STAGES, type Status } from "../../contract.ts";
 import { messages } from "../../messages.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
@@ -191,6 +191,7 @@ export function BoardSettings({ workspace, held }: { workspace: WorkspaceId; hel
 				<p className={styles.quiet}>{t("columnsHelp")}</p>
 				{STAGES.map((stage) => {
 					const mine = statuses.filter((status) => status.stage === stage);
+					const columns = mine.filter((status) => status.id !== ABANDONED).length;
 					return (
 						<div className={styles.stage} key={stage}>
 							<span>
@@ -212,7 +213,7 @@ export function BoardSettings({ workspace, held }: { workspace: WorkspaceId; hel
 											}}
 											value={status.name}
 										/>
-										{off || mine.length === 1 ? null : (
+										{off || status.id === ABANDONED || columns === 1 ? null : (
 											<button
 												aria-label={t("removeFile", status.name)}
 												className={styles.iconButton}

@@ -19,6 +19,7 @@ import {
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, CardDetail, CardId, Entry } from "../../contract.ts";
+import { isAbandoned, isDone } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { ago, shownOf, useT } from "../card-state.ts";
@@ -149,7 +150,7 @@ export function CardPanel({ held, workspace, board, card: id, onClose, onOpen }:
 						<Words card={card} detail={detail} held={held} key={`words-${card.id}`} />
 						<Facts byId={byId} card={card} held={held} onOpen={onOpen} run={run} />
 						<Thread byId={byId} card={card} detail={detail} held={held} key={`thread-${card.id}`} />
-						{card.stage === "done" && held.can.write !== undefined ? (
+						{isDone(card) && held.can.write !== undefined ? (
 							<FollowUp card={card} held={held} onOpen={onOpen} />
 						) : null}
 					</div>
@@ -278,6 +279,22 @@ function Needs({ held, card, detail, run }: { held: BoardHeld; card: Card; detai
 			</section>
 		);
 	if (card.archived || write === undefined) return null;
+	const backlog = held.data.info.statuses.find((status) => status.stage === "backlog");
+	if (isAbandoned(card) && card.job === null && backlog !== undefined)
+		return (
+			<section className={styles.needs} data-abandoned="">
+				<h3>{t("abandoned")}</h3>
+				<p className={styles.quiet}>{t("abandonedMore")}</p>
+				<div className={styles.buttons}>
+					<Button
+						hierarchy="secondary"
+						onClick={() => run((ctx) => write.move({ card: card.id, status: backlog.id, before: "" }, ctx))}
+					>
+						{t("takeUp")}
+					</Button>
+				</div>
+			</section>
+		);
 	if (card.worker !== "agent" && card.job === null && (card.stage === "working" || card.stage === "backlog"))
 		return (
 			<div className={styles.buttons}>
@@ -549,7 +566,7 @@ function Facts({
 							const other = byId.get(id);
 							if (other === undefined) return null;
 							return (
-								<span className={styles.label} data-done={other.stage === "done" ? "" : undefined} key={id}>
+								<span className={styles.label} data-done={isDone(other) ? "" : undefined} key={id}>
 									<button className={styles.textButton} onClick={() => onOpen(id)} type="button">
 										#{other.number} {other.title}
 									</button>

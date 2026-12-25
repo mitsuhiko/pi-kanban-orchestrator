@@ -1,7 +1,7 @@
 // Every board in a glance.
 
 import { useLinks, ViewColumn2Icon } from "@earendil-works/pi-roam/v1/web";
-import { type Card, STAGES } from "../../contract.ts";
+import { ABANDONED, type Card, STAGES } from "../../contract.ts";
 import { inColumn, markOf } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { Boards, Found } from "../boards.tsx";
@@ -44,7 +44,7 @@ export function Overview({ all }: { all: Boards }) {
 								<span className={styles.quiet} key={stage}>
 									<span className={styles.stageDot} data-stage={stage} /> {t(`stage_${stage}`)}{" "}
 									{board.held.data.info.statuses
-										.filter((status) => status.stage === stage)
+										.filter((status) => status.stage === stage && status.id !== ABANDONED)
 										.reduce((sum, status) => sum + inColumn(board.held.data.cards, status.id).length, 0)}
 								</span>
 							))}

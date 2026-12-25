@@ -2,6 +2,7 @@
 // it is on and where that stands. Words of people and other agents are escaped, so they can't pass for the board's own.
 
 import type { Card, Entry } from "../contract.ts";
+import { isAbandoned } from "./cards.ts";
 
 /** Text safe inside an element or a double-quoted attribute. */
 export function escaped(text: string): string {
@@ -65,6 +66,7 @@ function IN_WORKTREE(project: string): string {
 export function cardSection(card: Card, blockers: readonly Card[]): string {
 	const head = `This session belongs to Kanban card #${card.number} “${card.title}” (id ${card.id}).`;
 	if (card.archived) return `${head} The card is archived: don't work on it any more.`;
+	if (isAbandoned(card)) return `${head} People abandoned the card: don't work on it any more.`;
 	switch (card.stage) {
 		case "done":
 			return `${head} The card is done${card.landed === null ? "" : ` and landed in ${card.landed.base} as ${card.landed.commit.slice(0, 10)}`}. Its worktree is gone and you are now in the project's main checkout. Answer questions here, but don't change files: put further work on a new card with \`${TOOLS}__create\`.`;

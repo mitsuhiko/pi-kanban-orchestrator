@@ -34,7 +34,7 @@ import type { BoardId, Card, CardFile, CardId, Entry, Job, Problem } from "../co
 import { IMAGE_TYPES } from "../contract.ts";
 import { CardAgent } from "../own.ts";
 import { boardPlugin } from "../plugin.ts";
-import { BOARD, entry, event, moved, problem, queueOf, takesPlace, unblocked } from "../shared/cards.ts";
+import { BOARD, entry, event, isAbandoned, moved, problem, queueOf, takesPlace, unblocked } from "../shared/cards.ts";
 import { withNotes } from "../shared/notes.ts";
 import { newsOf, runNews } from "../shared/orchestrator.ts";
 import { assignment, handedBack, REMINDER } from "../shared/prompt.ts";
@@ -630,12 +630,20 @@ class Engine {
 
 	async #cleanUp(row: StoredCard, board: StoredBoard, store: Store, root: Root): Promise<void> {
 		const at = keyOf(row);
+		const abandoned = isAbandoned(row.body);
+		if (abandoned && row.body.session !== null) {
+			const { session } = row.body;
+			await (await root.get(SessionControl, { session })).stop({}, root).catch(() => undefined);
+			// Nobody needs to answer it any more.
+			await (await root.get(CardAgent, { session })).dropQuestions({}, root).catch(() => null);
+		}
+		let left = "";
 		await this.#idle(row.body.session, store, at, root);
 		const ground = await this.#ground(row, board, root);
 		if (ground !== undefined) {
 			const { run, repo, place } = ground;
 			const state = await workState(run, repo, place, row.inner.landedTip);
-			if (state.dirty.length > 0)
+			if (state.dirty.length > 0 && !abandoned)
 				throw new GitProblem(`The worktree still has changes that didn't land:\n${state.dirty.join("\n")}`);
 			if (state.exists && row.body.job?.work !== "discard") {
 				const precious = await preciousIgnored(run, repo, place);
@@ -647,11 +655,25 @@ class Engine {
 			await this.#step(store, at, "removing", root);
 			if (row.body.session !== null && board.location !== null)
 				await this.#moveSession(row.body.session, place.path, board.location, root);
-			await removeWorktree(run, repo, place, { tip: row.inner.landedTip });
+			if (abandoned) {
+				// Work given up isn't work thrown away: it stays on its branch, and going on with the card finds it there.
+				const work = state.dirty.length > 0 || state.ahead > 0;
+				if (state.dirty.length > 0) await saveWork(run, place);
+				await removeWorktree(run, repo, place, { tip: state.tip, keepBranch: work });
+				if (work) left = `Its work is on the branch ${place.branch}.`;
+			} else await removeWorktree(run, repo, place, { tip: row.inner.landedTip });
 		}
 		if (board.config.archiveSessions && row.body.session !== null)
 			await this.#archiveSession(row.body.session, board.workspace, root);
-		await changeCard(store, at, () => ({ body: { job: null, problem: null, branch: "", worktree: "" } }), root);
+		await changeCard(
+			store,
+			at,
+			() => ({
+				body: { job: null, problem: null, branch: "", worktree: "" },
+				entries: left === "" ? [] : [event(left)],
+			}),
+			root,
+		);
 	}
 
 	async #archive(row: StoredCard, board: StoredBoard, store: Store, root: Root): Promise<void> {

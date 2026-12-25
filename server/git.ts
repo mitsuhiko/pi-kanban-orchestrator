@@ -446,7 +446,7 @@ export async function saveWork(run: Run, place: Place): Promise<void> {
 		"--quiet",
 		"--no-verify",
 		"-m",
-		"Unfinished work, saved when its card was archived",
+		"Unfinished work, saved when its card was put away",
 	]);
 }
 

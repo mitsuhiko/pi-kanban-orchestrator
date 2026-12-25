@@ -3,7 +3,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { Card, CardId, Job } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { type Mark, markOf } from "../shared/cards.ts";
+import { isDone, type Mark, markOf } from "../shared/cards.ts";
 
 /** The texts in the reader's language. */
 export function useT() {
@@ -57,14 +57,12 @@ function lineOf(card: Card, mark: Mark, byId: ReadonlyMap<CardId, Card>, t: T): 
 	if (card.job !== null) return t(card.job.kind === "pr" ? "stepPr" : STEPS[card.job.step]);
 	if (mark === "review") return firstLine(card.summary);
 	if (mark === "blocked") {
-		const waits = card.blockedBy
-			.map((id) => byId.get(id))
-			.filter((each) => each !== undefined && each.stage !== "done");
+		const waits = card.blockedBy.map((id) => byId.get(id)).filter((each) => each !== undefined && !isDone(each));
 		const names = waits.map((each) => `#${each!.number}`).join(", ");
 		return card.autoStart ? `${names} · ${t("willStart")}` : names;
 	}
 	if (card.progress !== "" && card.stage === "working") return card.progress;
-	return card.stage === "done" ? firstLine(card.summary) : plain(card.excerpt);
+	return isDone(card) ? firstLine(card.summary) : plain(card.excerpt);
 }
 
 /** An excerpt (its lines joined already) without its Markdown marks. */

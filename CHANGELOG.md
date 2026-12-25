@@ -1,3 +1,10 @@
+## [0.5.0]
+
+### Added
+
+- A column for abandoned cards, on every board. Abandoning stops the agent and removes the worktree; unfinished work stays
+  on its branch. Cards waiting for an abandoned one still wait. It can be taken up again.
+
 ## [0.4.2]
 
 ### Changed

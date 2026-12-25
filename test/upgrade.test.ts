@@ -68,6 +68,7 @@ async function upgrades(commit: string): Promise<void> {
 			assert.equal(card?.title, "Kept");
 			assert.equal((await read.card({ card: card!.id }, ctx)).description, "All of it");
 			assert.equal(read.atOnce.value, AT_ONCE);
+			assert.equal((await until(read.info, () => true, ctx)).statuses.at(-1)?.id, "abandoned");
 			assert.deepEqual([read.changes.value, read.notes.value, read.runs.value], [[], [], []]);
 			const [another] = await withTicks(ref, "write")!.create({ cards: [{ title: "New", begin: "backlog" }] }, ctx);
 			assert.ok(another);
