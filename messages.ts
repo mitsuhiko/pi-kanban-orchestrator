@@ -168,7 +168,7 @@ export const messages = boardPlugin.messages({
 
 		card: "Card",
 		agent: "Agent",
-		widen: "Fill the window",
+		widen: "Full width",
 		narrow: "Beside the board",
 		title: "Title",
 		description: "Description",

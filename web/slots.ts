@@ -28,5 +28,5 @@ export const Split = boardWeb.pageSlot("split", { initial: true, stored: { versi
 /** How wide someone made a side column, in pixels, by its name; 0: as it comes. */
 export const Widths = boardWeb.pageSlot("width", { initial: 0, stored: { version: 1, schema: int({ min: 0 }) } });
 
-/** Whether an open card fills the window, its session beside it. */
+/** Whether an open card fills the space beside the sidebar, its session beside it. */
 export const Wide = boardWeb.pageSlot("wide", { initial: false, stored: { version: 1, schema: bool() } });

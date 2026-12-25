@@ -1,3 +1,13 @@
+## [0.4.2]
+
+### Changed
+
+- An open card or the orchestrator at full width leaves the sidebar where it is.
+
+### Fixed
+
+- At full width they left a fifth of the window to the board.
+
 ## [0.4.1]
 
 ### Added

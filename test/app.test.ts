@@ -270,7 +270,7 @@ it("works through To do: reviews with pictures, lands, answers, and drags", { ti
 	);
 	await browser.wait(has("Should old exports keep working?"));
 	await shot("question");
-	await browser.click('[aria-label="Fill the window"]');
+	await browser.click('[aria-label="Full width"]');
 	await browser.wait('document.querySelector("[data-panel][data-wide]") !== null');
 	await shot("wide");
 	await browser.click('[aria-label="Beside the board"]');
@@ -562,6 +562,17 @@ it("drags the side columns to a width that stays", { timeout: 45_000 }, async ()
 	assert.equal(await widthOf("[data-panel]"), panel + 80);
 	assert.equal(await widthOf(rail), 300);
 	await shot("resized");
+	// Full width is all there is beside the sidebar, which stays, whatever width the panel was given.
+	await browser.click('[data-panel] [aria-label="Full width"]');
+	await browser.wait('document.querySelector("[data-panel][data-wide]") !== null');
+	assert.equal(await widthOf("[data-panel]"), (await widthOf("[data-kanban-app]")) - 300);
+	assert.equal((await browser.box("[data-panel]")).x, 300);
+	assert.ok(
+		await browser.evaluate('document.querySelector("[data-resizer=panel]").getBoundingClientRect().height === 0'),
+	);
+	await shot("wide");
+	await browser.click('[data-panel] [aria-label="Beside the board"]');
+	await browser.wait('document.querySelector("[data-panel][data-wide]") === null');
 	await browser.evaluate(
 		'document.querySelector("[data-resizer=rail]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))',
 	);

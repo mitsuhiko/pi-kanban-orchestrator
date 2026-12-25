@@ -11,7 +11,9 @@
 	min-inline-size: 0;
 }
 
+/* What fills the screen fills this: the sidebar stays. */
 .main {
+	position: relative;
 	display: flex;
 	flex: 1;
 	flex-direction: column;
@@ -117,11 +119,16 @@
 /* No width of its own: it lies over the line between two columns, wider to the pointer than to the eye. */
 .resizer {
 	position: relative;
-	z-index: 3;
+	z-index: 5;
 	flex: none;
 	inline-size: 0;
 	cursor: col-resize;
 	touch-action: none;
+}
+
+/* Nothing to drag while the panel covers the board. */
+.resizer:has(+ .panel[data-wide]) {
+	display: none;
 }
 
 .resizer::before {
@@ -1042,6 +1049,7 @@
 	inset: 0;
 	z-index: 4;
 	inline-size: auto;
+	max-inline-size: none;
 	border: none;
 }
 
