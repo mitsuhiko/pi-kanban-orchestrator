@@ -1,3 +1,9 @@
+## [0.5.1]
+
+### Fixed
+
+- Opening a card's changes loaded the whole page anew.
+
 ## [0.5.0]
 
 ### Added

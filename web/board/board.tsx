@@ -534,7 +534,11 @@ const Tile = memo(function Tile({
 			data-mark={shown.mark}
 			data-open={open ? "" : undefined}
 			draggable={write !== undefined}
-			onClick={() => onOpen(card.id)}
+			onClick={(event) => {
+				// A link in the card goes where it says, not to the card too.
+				if (event.target instanceof Element && event.target.closest("a") !== null) return;
+				onOpen(card.id);
+			}}
 			onDragEnd={() => onDrag(false)}
 			onDragStart={(event) => {
 				event.dataTransfer.setData("text/plain", card.title);

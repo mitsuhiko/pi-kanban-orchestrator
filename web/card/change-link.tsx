@@ -56,11 +56,11 @@ export function ChangeLink({
 	const work = card.branch !== "" || card.landed !== null;
 	if (!work || card.archived || (short && (count === undefined || count.files === 0))) return null;
 	return (
+		// Its click has to reach the document, where Pi follows links without a load: the tile around it leaves links alone.
 		<a
 			className={short ? own.changesShort : own.changesLink}
 			data-changes-link=""
 			href={links.href({ kind: "thing", workspace, thing: board }, { kind: "piece", piece: ["~changes", card.id] })}
-			onClick={(event) => event.stopPropagation()}
 			title={t("seeChanges")}
 		>
 			{short ? null : <b className={styles.grow}>{t("seeChanges")}</b>}

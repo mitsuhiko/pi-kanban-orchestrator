@@ -462,8 +462,18 @@ return 1;`);
 	await page.open(boardAddress());
 	await browser.wait('document.querySelector("[data-card] [data-changes-link]")?.innerText.includes("3 files")');
 	await shot("counts");
+	// From the tile and from the open card alike, the page goes on without a load, and Back returns.
+	await browser.evaluate("window.sameLoad = true");
+	await browser.click("[data-card]");
+	await browser.click("[data-panel] [data-changes-link]");
+	await browser.wait('document.querySelector("[data-changes-page]") !== null');
+	await browser.back();
+	await browser.wait('document.querySelector("[data-panel]") !== null');
+	await browser.back();
+	await browser.wait('document.querySelector("[data-panel]") === null');
 	await browser.click("[data-card] [data-changes-link]");
 	await browser.wait('document.querySelector("[data-changes-page] diffs-container") !== null');
+	assert.equal(await browser.evaluate("window.sameLoad"), true, "without a load");
 	const inView = (test: string) =>
 		`[...document.querySelectorAll("diffs-container")].some((e) => { const r = e.shadowRoot; return ${test}; })`;
 	await browser.wait(inView('r.textContent.includes("discount = 0")'));
@@ -604,4 +614,35 @@ it("abandons a card from its menu, and takes it up again", { timeout: 40_000 }, 
 	await browser.click("[data-column=abandoned] [data-card]");
 	await press("Take it up again");
 	await browser.wait(`${inIt} === null`);
+});
+
+it("follows every kind of link of its own without loading the page anew", { timeout: 45_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create(SEED);
+	await waitCards((cards) => cards.some((card) => card.stage === "review" && card.run === "idle"), "a review");
+	await page.open(boardAddress());
+	await browser.wait('document.querySelector("[data-card] [data-changes-link]") !== null');
+	await browser.evaluate("window.sameLoad = true");
+	const follow = async (selector: string, there: string) => {
+		await browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+		await browser.click(selector);
+		await browser.wait(there);
+		assert.equal(await browser.evaluate("window.sameLoad === true"), true, `${selector} loaded the page anew`);
+	};
+	const at = (part: string) => `location.pathname.includes(${JSON.stringify(part)})`;
+	await follow("[data-card] [data-changes-link]", at("~changes"));
+	await follow("nav [data-running]", at("~card"));
+	await follow('nav a[href*="~all"]', at("~all"));
+	await follow('main a[href*="~card"]', at("~card"));
+	await follow('nav a[href*="~sessions"]', at("~sessions"));
+	await follow('nav a[href*="~inbox"]', at("~inbox"));
+	const offered = '[...document.querySelectorAll("[data-request]")].find((e) => e.innerText.includes("Fix"))';
+	await browser.wait(`${offered} !== undefined`);
+	const review = await browser.evaluate<string>(`${offered}.dataset.request`);
+	for (const part of ["~changes", "~card"]) {
+		await follow('nav a[href*="~inbox"]', at("~inbox"));
+		await browser.click(`[data-request="${review}"]`);
+		await follow(`[data-inbox-request] a[href*="${part}"]`, at(part));
+	}
 });
