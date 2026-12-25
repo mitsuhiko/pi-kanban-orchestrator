@@ -9,6 +9,7 @@
 		"*.css",
 		"plugin.json",
 		"README.md",
+		"GUIDE.md",
 		"CHANGELOG.md"
 	],
 	"exports": {

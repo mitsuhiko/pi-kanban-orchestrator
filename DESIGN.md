@@ -1,6 +1,6 @@
 # Kanban orchestrator for Pi Roam: design
 
-Status: version 0.1.0 is built. The box below says where it differs from this design; the README says how to use it.
+Status: version 0.1.0 is built. The box below says where it differs from this design; [GUIDE.md](GUIDE.md) says how to use it.
 
 > **Built differently**
 >
