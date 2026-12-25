@@ -376,8 +376,11 @@ export async function pullRequestState(
 	return { state: read.state, commit: read.mergeCommit?.oid ?? "" };
 }
 
-/** Ignored files a removal would delete that are likely someone's data: not dependencies, builds or caches. */
-export async function preciousIgnored(run: Run, place: Place): Promise<string[]> {
+/**
+ * Ignored files a removal would delete that are likely someone's data: settings and databases, not dependencies, builds
+ * or caches; a copy of the project's own is none.
+ */
+export async function preciousIgnored(run: Run, repo: Repo, place: Place): Promise<string[]> {
 	const out = await git(run, place.path, [
 		"status",
 		"--porcelain",
@@ -385,11 +388,20 @@ export async function preciousIgnored(run: Run, place: Place): Promise<string[]>
 		"--untracked-files=normal",
 	]);
 	if (out.code !== 0) return [];
-	return out.out
+	const found = out.out
 		.split("\n")
 		.filter((line) => line.startsWith("!! "))
 		.map((line) => line.slice(3))
 		.filter((path) => PRECIOUS.test(path.replace(/\/$/, "").split("/").at(-1) ?? ""));
+	const own: string[] = [];
+	for (const path of found) {
+		const same = await run(["cmp", "-s", `${repo.top}/${path}`, `${place.path}/${path}`], {
+			cwd: place.path,
+			timeout: 60,
+		});
+		if (same.code !== 0) own.push(path);
+	}
+	return own;
 }
 
 /** Settings and databases: what people edit by hand or fill with data. */

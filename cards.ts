@@ -1,0 +1,165 @@
+// Pure rules about cards: new ones, their place in a column, what waits for what, and entries for their thread.
+
+import { type EpochMs, epochNow, invalid, uuidv7 } from "@earendil-works/pi-roam/v1";
+import type { Author, Card, CardId, Entry, NewCard, Problem, Someone, Stage, Status } from "./contract.ts";
+import { messages } from "./messages.ts";
+
+/** The distance new cards keep: room to put others between. */
+const GAP = 1024;
+
+/** The first words of a description, on one line. */
+export function excerptOf(description: string): string {
+	const line = description.replace(/\s+/g, " ").trim();
+	return line.length > 160 ? `${line.slice(0, 159)}…` : line;
+}
+
+export function statusOf(statuses: readonly Status[], stage: Stage): string {
+	const found = statuses.find((status) => status.stage === stage);
+	if (found === undefined)
+		throw invalid("args", "kanbanestrator: no column", { message: messages.message("errorColumn") });
+	return found.id;
+}
+
+/** The cards of a column in their order. */
+export function inColumn(cards: readonly Card[], status: string): Card[] {
+	return cards
+		.filter((card) => card.status === status && !card.archived)
+		.sort((a, b) => a.order - b.order || a.number - b.number);
+}
+
+/** The order that puts `card` before card `before` in `status` (`""`: at the end). */
+export function orderFor(cards: readonly Card[], status: string, card: CardId, before: string): number {
+	const others = inColumn(cards, status).filter((each) => each.id !== card);
+	const at = before === "" ? -1 : others.findIndex((each) => each.id === before);
+	if (at === -1) return (others.at(-1)?.order ?? 0) + GAP;
+	const next = others[at]!.order;
+	return at === 0 ? next - GAP : (others[at - 1]!.order + next) / 2;
+}
+
+/** The card's new column and what goes with leaving its stage. */
+export function moved(card: Card, statuses: readonly Status[], stage: Stage): Partial<Card> {
+	return card.stage === stage ? {} : { stage, status: statusOf(statuses, stage) };
+}
+
+export function newCard(
+	input: NewCard,
+	given: {
+		readonly status: string;
+		readonly order: number;
+		readonly by: Someone | null;
+		readonly createdFrom: CardId | null;
+		readonly blockedBy: readonly CardId[];
+	},
+): Card {
+	const now = epochNow();
+	return {
+		id: uuidv7(),
+		number: 1,
+		title: input.title.trim(),
+		excerpt: excerptOf(input.description ?? ""),
+		status: given.status,
+		stage: "backlog",
+		order: given.order,
+		labels: [...(input.labels ?? [])],
+		archived: false,
+		createdAt: now,
+		changedAt: now,
+		responsible: given.by,
+		worker: input.mine && given.by !== null ? given.by : "agent",
+		blockedBy: [...given.blockedBy],
+		autoStart: input.begin !== "backlog",
+		createdFrom: given.createdFrom,
+		session: null,
+		run: "none",
+		asking: false,
+		progress: "",
+		summary: "",
+		job: null,
+		problem: null,
+		branch: "",
+		worktree: "",
+		landed: null,
+		pr: "",
+		cover: null,
+		files: 0,
+		comments: 0,
+	};
+}
+
+/** Whether any card would wait for itself, through others. */
+export function hasCycle(waits: ReadonlyMap<CardId, readonly CardId[]>): boolean {
+	const state = new Map<CardId, "open" | "clear">();
+	const visit = (id: CardId): boolean => {
+		const known = state.get(id);
+		if (known !== undefined) return known === "open";
+		state.set(id, "open");
+		if ((waits.get(id) ?? []).some(visit)) return true;
+		state.set(id, "clear");
+		return false;
+	};
+	return [...waits.keys()].some(visit);
+}
+
+export function entry(
+	author: Author,
+	kind: Entry["kind"],
+	text: string,
+	delivery: Entry["delivery"] = "none",
+	at: EpochMs = epochNow(),
+): Entry {
+	return { id: uuidv7(), at, author, kind, text, delivery };
+}
+
+export const BOARD: Author = { kind: "board" };
+
+export function event(text: string, author: Author = BOARD): Entry {
+	return entry(author, "event", text);
+}
+
+export function problem(kind: Problem["kind"], text: string): Problem {
+	return { kind, text: text.slice(0, 8_000) };
+}
+
+/** The one state a card shows, the most urgent first. */
+export type Mark = "failed" | "asking" | "stalled" | "stopped" | "review" | "working" | "blocked" | "running" | "none";
+
+export function markOf(card: Card, byId: ReadonlyMap<CardId, Card>): Mark {
+	if (card.archived) return "none";
+	if (card.problem !== null) {
+		if (card.problem.kind === "stalled" || card.problem.kind === "stopped") return card.problem.kind;
+		return "failed";
+	}
+	if (card.asking) return "asking";
+	if (card.job !== null) return "working";
+	if (card.stage === "review") return "review";
+	if (card.run === "busy") return "running";
+	if (card.stage !== "done" && card.blockedBy.some((id) => byId.get(id)?.stage !== "done")) return "blocked";
+	return "none";
+}
+
+/** What `person` has to do on a board, the most urgent first. */
+export function todoOf(cards: readonly Card[], person: string): Card[] {
+	const byId = new Map(cards.map((card) => [card.id, card]));
+	const rank = (card: Card): number => {
+		if (card.archived) return 0;
+		const mark = markOf(card, byId);
+		const mine = card.responsible === null || card.responsible.person === person;
+		if (mine && mark === "asking") return 1;
+		if (mine && mark === "review") return 2;
+		if (mine && (mark === "failed" || mark === "stalled")) return 3;
+		if (
+			mine &&
+			mark === "blocked" &&
+			card.blockedBy.some((id) => byId.get(id)?.archived && byId.get(id)?.stage !== "done")
+		)
+			return 4;
+		if (card.worker !== "agent" && card.worker.person === person && card.stage !== "done" && mark !== "blocked")
+			return 5;
+		return 0;
+	};
+	return cards
+		.map((card) => ({ card, rank: rank(card) }))
+		.filter((each) => each.rank > 0)
+		.sort((a, b) => a.rank - b.rank || a.card.changedAt - b.card.changedAt)
+		.map((each) => each.card);
+}

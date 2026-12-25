@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -206,7 +206,9 @@ describe("unlanded work", () => {
 	it("names ignored files that look like someone's data", async () => {
 		const place = await started("x");
 		await sh(place.path, "echo KEY=1 > .env");
-		assert.deepEqual(await preciousIgnored(run, place), [".env"]);
+		assert.deepEqual(await preciousIgnored(run, repo, place), [".env"]);
+		await sh(top, "echo KEY=1 > .env");
+		assert.deepEqual(await preciousIgnored(run, repo, place), []);
 	});
 });
 

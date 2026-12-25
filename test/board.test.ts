@@ -1,0 +1,358 @@
+// The board on a real temporary Pi with real repositories and real sessions (a scripted model): cards and who may do
+// what, then a card's whole life: a worktree and session, pictures reaching the agent, the review, landing, cleaning up,
+// and what happens when an agent stops without a word, waits for other cards, or work never lands.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type PiRoamPrincipal,
+	Request,
+	RequestInbox,
+	type SessionId,
+	ThingsList,
+	until,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	callAnswer,
+	ids,
+	owner as machineOwner,
+	type PagePerson,
+	person,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { type BoardId, BoardKind, type Card, type CardId, FIRST_CONFIG, type NewCard } from "../contract.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
+	devDependencies: Record<string, string>;
+};
+// A local release keeps its built-ins in the separate install tree (as the package's own copy is what tests import).
+const localPi = manifest.devDependencies["@earendil-works/pi-roam"] ?? "";
+const RELEASE = localPi.startsWith("file:")
+	? join(dirname(localPi.slice(5)), "../install/node_modules/@earendil-works/pi-roam")
+	: undefined;
+const FAUX = RELEASE === undefined ? TEST_MODEL_PROVIDER : join(RELEASE, "src/api/v1/testing/faux-model-provider");
+
+/** A 1x1 PNG. */
+const PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	"base64",
+);
+
+let t: TestServer;
+let folder: string;
+let owner: PagePerson;
+let project: WorkspaceId;
+let board: BoardId;
+
+type Root = Ctx<PiRoamPrincipal>;
+
+function sh(command: string, cwd = folder): string {
+	return execFileSync("sh", ["-c", command], { cwd, encoding: "utf8" }).trim();
+}
+
+beforeEach(async () => {
+	folder = await realpath(await mkdtemp(join(tmpdir(), "kanbanestrator-")));
+	sh(
+		"git init -q -b main && git config user.name T && git config user.email t@example.com && echo one > a && git add . && git commit -qm first",
+	);
+	t = await testServer(
+		{
+			plugins: RELEASE === undefined ? [ROOT, FAUX] : [ROOT],
+			...(RELEASE === undefined ? {} : { builtIn: join(RELEASE, "plugins"), shipped: [FAUX] }),
+		},
+		context,
+	);
+	owner = await machineOwner(t, context);
+	await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const pi = await things.pi({}, ctx);
+		const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
+		const by = { kind: "person", person: owner.person } as const;
+		const input = { folder: ids.folder(folder), machine };
+		project = (await makeWorkspace(things, Project, { workspace: pi, name: "Project", input, by }, ctx)).workspace;
+		const location = input;
+		board = (await makeThing(things, BoardKind, { workspace: project, name: "Board", input: { location }, by }, ctx))
+			.thing as BoardId;
+	}, context);
+});
+
+afterEach(async () => {
+	await t?.close(context);
+	await rm(folder, { recursive: true, force: true });
+});
+
+async function as<T>(who: PagePerson, fn: (ctx: Root) => Promise<T>): Promise<T> {
+	return (await t.client(who, context)).root(fn, context);
+}
+
+async function held(ctx: Root) {
+	const ref = await ctx.get(BoardKind.contract, { workspace: project, thing: board });
+	return {
+		read: withTicks(ref, "read")!,
+		write: withTicks(ref, "write")!,
+		manage: withTicks(ref, "manage")!,
+		settings: withTicks(ref, "settings")!,
+	};
+}
+
+async function script(answers: readonly string[]): Promise<void> {
+	await as(owner, async (ctx) => {
+		const provider = await testModelProvider(t, { workspace: project, by: owner, script: answers }, ctx);
+		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+		const list = await ctx.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "" });
+		const [row] = (await until(list.list, (now) => now.rows.length > 0, within("the defaults", ctx))).rows;
+		const defaults = await ctx.get(SessionDefaultsKind.contract, {
+			workspace: project,
+			thing: idOf(SessionDefaultsKind, row!)!,
+		});
+		await withTicks(defaults, "edit")!.setFields({ model }, ctx);
+	});
+}
+
+const NS = "tools.mitsuhiko__kanbanestrator__board__";
+/** A turn that runs `code`, with the board's id and `mine()`, the card of the session's worktree, at hand. */
+function turn(code: string): string {
+	return callAnswer("codemode", {
+		code: `const board = ${JSON.stringify(board)};
+const all = (await ${NS}cards({ board })).cards;
+const cwd = (await tools.bash({ command: "pwd" })).output.trim();
+const mine = all.find((c) => c.worktree !== "" && cwd.endsWith(c.worktree.split("/").at(-1)));
+${code}`,
+	});
+}
+
+const plain = (title: string, more: Partial<NewCard> = {}): NewCard => ({ title, begin: "backlog", ...more });
+
+async function waitCard(id: CardId, test: (card: Card) => boolean, what: string): Promise<Card> {
+	return as(owner, async (ctx) => {
+		const { read } = await held(ctx);
+		let last: Card | undefined;
+		try {
+			const all = await until(
+				read.cards,
+				(now) => {
+					last = now.find((card) => card.id === id);
+					return last !== undefined && test(last);
+				},
+				within(what, ctx),
+			);
+			return all.find((card) => card.id === id)!;
+		} catch (error) {
+			throw new Error(`${what}: ${JSON.stringify(last)}`, { cause: error });
+		}
+	});
+}
+
+async function transcript(session: SessionId): Promise<string> {
+	return as(owner, async (ctx) => {
+		const agent = await agentOf(session, ctx);
+		const main = (await until(agent.main, (key) => key !== null, within("main", ctx)))!;
+		const feed = withTicks(await ctx.get(AgentConversation, { session, conversation: main }), "read")!;
+		return JSON.stringify(await feed.entries({ limit: 100, order: "ascending" }, ctx));
+	});
+}
+
+async function agentOf(session: SessionId, ctx: Root) {
+	const list = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+	const [row] = (await until(list.list, (now) => now.rows.length > 0, within("the agent", ctx))).rows;
+	return ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+}
+
+it("keeps cards in order, refuses circles, and lets a Viewer only read", async () => {
+	await as(owner, async (ctx) => {
+		const { read, write } = await held(ctx);
+		const [a, b, c] = await write.create(
+			{ cards: [plain("A", { description: "What\nto do" }), plain("B"), plain("C", { blockedBy: ["#1"] })] },
+			ctx,
+		);
+		let cards = await until(read.cards, (now) => now.length === 3, within("three cards", ctx));
+		assert.deepEqual(
+			cards.map((card) => card.number),
+			[1, 2, 3],
+		);
+		assert.deepEqual(cards.find((card) => card.id === c)?.blockedBy, [a]);
+		assert.equal(cards.find((card) => card.id === a)?.excerpt, "What to do");
+		await assert.rejects(write.change({ card: a!, change: { blockedBy: [c!] } }, ctx), /errorCycle/);
+		await assert.rejects(write.start({ card: c! }, ctx), /errorBlocked/);
+		await write.move({ card: c!, status: "backlog", before: a! }, ctx);
+		cards = await until(
+			read.cards,
+			(now) => now.find((card) => card.id === c)!.order < now.find((card) => card.id === a)!.order,
+			within("the move", ctx),
+		);
+		await write.comment({ card: b!, text: "Hello", toAgent: true }, ctx);
+		const detail = await read.card({ card: b! }, ctx);
+		assert.equal(detail.entries[0]?.text, "Hello");
+		await assert.rejects(write.create({ cards: [plain("  ")] }, ctx));
+	});
+	const ann = await person(t, { name: "Ann", in: [project], role: "viewer" }, context);
+	const bob = await person(t, { name: "Bob", in: [project], role: "participant" }, context);
+	await as(ann, async (ctx) => {
+		const { read, write } = await held(ctx);
+		assert.equal(write, undefined);
+		await until(read.cards, (now) => now.length === 3, within("Ann's board", ctx));
+	});
+	await as(bob, async (ctx) => {
+		const { read, write, manage, settings } = await held(ctx);
+		assert.equal(manage, undefined);
+		assert.equal(settings, undefined);
+		const [first] = await until(read.cards, (now) => now.length === 3, within("Bob's board", ctx));
+		await assert.rejects(write.move({ card: first!.id, status: "done", before: "" }, ctx), /manage/);
+	});
+});
+
+it("carries a card from a screenshot to landed work, and leaves nothing behind", async () => {
+	await script([
+		turn(
+			`await ${NS}progress({ board, card: mine.id, text: "Writing b" });
+await tools.bash({ command: "echo two > b && git add b && git commit -qm wip && printf shot > shot.txt && mv shot.txt /tmp/kb-shot.txt" });
+await ${NS}ready({ board, card: mine.id, summary: "Added b, ran nothing", screenshots: ["/tmp/kb-shot.txt"] }); return 1;`,
+		),
+		"Offered.",
+	]);
+	const id = await as(owner, async (ctx) => {
+		const { write } = await held(ctx);
+		const file = await write.upload(
+			{ name: "shot.png", mime: "image/png", offset: 0, data: new Uint8Array(PNG), done: true },
+			ctx,
+		);
+		const [made] = await write.create(
+			{ cards: [plain("Add <b>", { description: "See picture", files: [file] })] },
+			ctx,
+		);
+		await write.start({ card: made! }, ctx);
+		return made!;
+	});
+	const offered = await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
+	assert.equal(offered.summary, "Added b, ran nothing");
+	assert.equal(offered.problem, null);
+	assert.ok(offered.worktree.startsWith(join(folder, ".worktrees/1-add-b")));
+	assert.equal(sh("git status --porcelain"), "", "the project folder stays clean");
+	const said = await transcript(offered.session!);
+	assert.ok(said.includes("Add &lt;b&gt;"));
+	assert.ok(said.includes('"type":"image"'), "the picture is in the message itself");
+
+	// The same question is in the Inbox; its answer lands the card.
+	await as(owner, async (ctx) => {
+		const inbox = await ctx.get(RequestInbox, {});
+		const { rows } = await inbox.actionablePage({ limit: 10 }, ctx);
+		assert.equal(rows.length, 1);
+		await withTicks(await ctx.get(Request, { request: rows[0]!.request }), "respond")!.answer(
+			{ answer: { land: true } },
+			ctx,
+		);
+	});
+	const done = await waitCard(id, (card) => card.stage === "done" && card.job === null, "the landing");
+	assert.equal(done.problem, null);
+	assert.equal(sh("git log --format=%s"), "Add <b>\nfirst");
+	assert.equal(sh("cat b"), "two");
+	assert.equal(sh("git branch --list 'card/*'"), "");
+	assert.ok(!existsSync(offered.worktree));
+	assert.equal((await transcript(offered.session!)).match(/pi\.assistant/g)?.length, 2, "landing wakes no agent");
+	await as(owner, async (ctx) => {
+		const agent = await agentOf(done.session!, ctx);
+		await until(agent.location, (at) => at?.folder === folder, within("the session in the project folder", ctx));
+	});
+});
+
+it("sends changes back to the agent, reminds a silent one once, then calls it stalled", async () => {
+	await script([
+		turn(
+			`await tools.bash({ command: "echo x > b && git add b && git commit -qm x" }); await ${NS}ready({ board, card: mine.id, summary: "First" }); return 1;`,
+		),
+		"Offered.",
+		"I think it is fine.",
+		"Really.",
+	]);
+	const id = await as(owner, async (ctx) => {
+		const [made] = await (await held(ctx)).write.create({ cards: [plain("Card", { begin: "now" })] }, ctx);
+		return made!;
+	});
+	await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
+	await as(owner, async (ctx) => (await held(ctx)).write.requestChanges({ card: id, text: "Make it y" }, ctx));
+	const stalled = await waitCard(id, (card) => card.problem?.kind === "stalled", "the stall");
+	assert.equal(stalled.stage, "working");
+	const said = await transcript(stalled.session!);
+	assert.ok(said.includes("Make it y"));
+	assert.equal(said.match(/You stopped, but the card still says/g)?.length, 1);
+	await as(owner, async (ctx) => {
+		const { rows } = await (await ctx.get(RequestInbox, {})).actionablePage({ limit: 10 }, ctx);
+		assert.equal(rows.length, 0, "the review was closed");
+	});
+});
+
+it("gives a conflict back to the agent, and archiving asks before unlanded work goes", async () => {
+	await script([
+		turn(
+			`await tools.bash({ command: "echo theirs > a && git commit -qam x" }); await ${NS}ready({ board, card: mine.id, summary: "Changed a" }); return 1;`,
+		),
+		"Offered.",
+		turn(`await ${NS}ready({ board, card: mine.id, summary: "Again" }); return 1;`),
+		"Offered again.",
+	]);
+	const id = await as(owner, async (ctx) => {
+		const [made] = await (await held(ctx)).write.create({ cards: [plain("Card", { begin: "now" })] }, ctx);
+		return made!;
+	});
+	const offered = await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
+	sh("echo ours > a && git commit -qam y");
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
+	await waitCard(id, (card) => card.summary === "Again" && card.run === "idle", "the second offer");
+	assert.ok((await transcript(offered.session!)).includes("conflicts in:"));
+
+	await as(owner, async (ctx) => (await held(ctx)).manage.archive({ card: id, archived: true }, ctx));
+	const asked = await waitCard(id, (card) => card.problem?.kind === "archive", "the question");
+	assert.match(asked.problem!.text, /1 commit/);
+	assert.ok(existsSync(asked.worktree));
+	await as(owner, async (ctx) => (await held(ctx)).manage.archive({ card: id, archived: true, work: "keep" }, ctx));
+	await waitCard(id, (card) => card.archived, "the archive");
+	assert.ok(!existsSync(asked.worktree));
+	assert.equal(sh(`git show ${asked.branch}:a`), "theirs");
+});
+
+it("starts a card once those it waits for have landed, on top of their work", async () => {
+	await script([
+		turn(
+			`await tools.bash({ command: "test ! -f b && echo b > b || cat b > c; git add . && git commit -qm x" });
+await ${NS}land({ board, card: mine.id, summary: "Done" }); return 1;`,
+		),
+		"Landing.",
+		turn(
+			`await tools.bash({ command: "cat b > c; git add . && git commit -qm x" });
+await ${NS}land({ board, card: mine.id, summary: "Done" }); return 1;`,
+		),
+		"Landing.",
+	]);
+	const [first, second] = await as(owner, async (ctx) => {
+		const { write, settings } = await held(ctx);
+		await settings.configure({ config: { ...FIRST_CONFIG, agentsLand: true, checks: ["test -f b"] } }, ctx);
+		return write.create(
+			{ cards: [plain("One", { begin: "now" }), plain("Two", { begin: "when-unblocked", blockedBy: ["#1"] })] },
+			ctx,
+		);
+	});
+	await waitCard(first!, (card) => card.stage === "done", "the first");
+	const done = await waitCard(second!, (card) => card.stage === "done" && card.job === null, "the second");
+	assert.equal(done.problem, null);
+	assert.equal(sh("cat c"), "b");
+	assert.equal(sh("git log --format=%s"), "Two\nOne\nfirst");
+});
