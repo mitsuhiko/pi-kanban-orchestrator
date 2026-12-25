@@ -1,3 +1,10 @@
+## [0.4.1]
+
+### Added
+
+- The sidebar, the file list beside changes and the card panel can be dragged wider or narrower. Double-click the line to
+  reset it.
+
 ## [0.4.0]
 
 ### Added

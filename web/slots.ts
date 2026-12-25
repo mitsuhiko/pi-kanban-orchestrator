@@ -1,6 +1,6 @@
 // The plugin's names on the page, and what it keeps there: people's unsent words and how they like the panel.
 
-import { arr, bool, obj, str } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, obj, str } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 
 const boardWeb = plugin("mitsuhiko.kanbanestrator");
@@ -24,6 +24,9 @@ export const Seen = boardWeb.pageSlot<{ files: { path: string; id: string }[] }>
 
 /** Whether changes show side by side. */
 export const Split = boardWeb.pageSlot("split", { initial: true, stored: { version: 1, schema: bool() } });
+
+/** How wide someone made a side column, in pixels, by its name; 0: as it comes. */
+export const Widths = boardWeb.pageSlot("width", { initial: 0, stored: { version: 1, schema: int({ min: 0 }) } });
 
 /** Whether an open card fills the window, its session beside it. */
 export const Wide = boardWeb.pageSlot("wide", { initial: false, stored: { version: 1, schema: bool() } });

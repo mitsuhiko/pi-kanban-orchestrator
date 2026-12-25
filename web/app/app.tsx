@@ -12,6 +12,7 @@ import { BoardApp } from "../../contract.ts";
 import styles from "../board.module.css";
 import { useBoards } from "../boards.tsx";
 import { useT } from "../card-state.ts";
+import { Resizer, useColumn } from "../parts/resizer.tsx";
 import { AddBoardContext, useAddBoard } from "./add-board.tsx";
 import { AtPlace, AtThing } from "./board-page.tsx";
 import { InboxScreen } from "./inbox.tsx";
@@ -36,6 +37,7 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 		if (last.current !== shown && drawer) close();
 		last.current = shown;
 	}, [shown, drawer, close]);
+	const railStyle = useColumn("rail");
 	const rail = (
 		<Rail
 			all={all}
@@ -46,7 +48,7 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 	);
 	return (
 		<AddBoardContext.Provider value={adding}>
-			<div className={styles.app} data-kanban-app="">
+			<div className={styles.app} data-kanban-app="" style={railStyle}>
 				{walk}
 				{parts}
 				{narrow ? (
@@ -70,7 +72,10 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 						</div>
 					) : null
 				) : (
-					rail
+					<>
+						{rail}
+						<Resizer column="rail" />
+					</>
 				)}
 				<main className={styles.main}>
 					{focus === null ? (

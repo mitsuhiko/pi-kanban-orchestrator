@@ -24,6 +24,7 @@ import type { Boards } from "../boards.tsx";
 import { CardPanel } from "../card/card-panel.tsx";
 import { useT } from "../card-state.ts";
 import { ChangesPage } from "../changes/changes.tsx";
+import { Resizer, useColumn } from "../parts/resizer.tsx";
 import { useAdding } from "./add-board.tsx";
 import { type AppRoute, MAIN } from "./route.ts";
 
@@ -122,6 +123,7 @@ export function Board({
 	const t = useT();
 	const narrow = useNarrowViewport();
 	const card = route.value.kind === "card" ? route.value.card : undefined;
+	const panelStyle = useColumn("panel");
 	const leading = route.value.kind === "orchestrator";
 	const onOpen = (next: CardId | undefined) => {
 		if (next === undefined) route.go(MAIN);
@@ -160,6 +162,7 @@ export function Board({
 		// biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the open card from anywhere in the board.
 		<div
 			className={styles.split}
+			style={panelStyle}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape" || card === undefined || event.defaultPrevented) return;
 				// The session beside the card has uses of its own for Escape.
@@ -189,6 +192,7 @@ export function Board({
 					workspace={workspace}
 				/>
 			)}
+			{narrow || (card === undefined && !leading) ? null : <Resizer column="panel" />}
 			{leading ? (
 				<OrchestratorPanel
 					board={thing}

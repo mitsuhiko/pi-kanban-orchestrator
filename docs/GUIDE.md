@@ -32,6 +32,8 @@ listed, not shown.
 
 The sidebar shows under each board what its agents are doing right now. **Other sessions** are those of no card.
 
+Drag the line beside the sidebar, the file list or an open card to resize it; double-click it to reset.
+
 `c` jumps to the new-card field, the arrow keys move between cards, Enter opens one, Escape closes it.
 
 ## How cards move

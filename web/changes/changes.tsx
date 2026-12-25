@@ -22,6 +22,7 @@ import { byIdOf } from "../card/actions.tsx";
 import { Changes } from "../card/card-panel.tsx";
 import { Counts, useUnsent } from "../card/change-link.tsx";
 import { shownOf, useT } from "../card-state.ts";
+import { Resizer, useColumn } from "../parts/resizer.tsx";
 import { Seen, Split } from "../slots.ts";
 import own from "./changes.module.css";
 import { FileTree } from "./file-tree.tsx";
@@ -32,6 +33,7 @@ import { Viewed } from "./viewed.tsx";
 export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card: CardId; onClose: () => void }) {
 	const t = useT();
 	const narrow = useNarrowViewport();
+	const filesStyle = useColumn("files");
 	const byId = byIdOf(held);
 	const card = byId.get(id);
 	const { shown, newer, reload, error } = useChanges(held, card);
@@ -227,14 +229,17 @@ export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card
 					</button>
 				</div>
 			) : null}
-			<div className={own.changesBody}>
+			<div className={own.changesBody} style={filesStyle}>
 				{narrow ? (
 					<details className={own.changesFold}>
 						<summary>{t("fileCount", files.length)}</summary>
 						{rail}
 					</details>
 				) : (
-					<aside className={own.changesRail}>{rail}</aside>
+					<>
+						<aside className={own.changesRail}>{rail}</aside>
+						<Resizer column="files" />
+					</>
 				)}
 				{shown !== undefined && files.length === 0 ? (
 					<p className={styles.empty}>{t("noChanges")}</p>

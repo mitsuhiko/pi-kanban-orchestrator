@@ -523,3 +523,49 @@ return 1;`);
 		0,
 	);
 });
+
+it("drags the side columns to a width that stays", { timeout: 45_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create([{ title: "A card", begin: "backlog" }]);
+	await page.open(boardAddress());
+	const widthOf = async (selector: string) => Math.round((await browser.box(selector)).width);
+	const middle = async (name: string) => {
+		const box = await browser.box(`[data-resizer="${name}"]`);
+		return { x: box.x, y: box.y + box.height / 2 };
+	};
+	const drag = async (name: string, by: number) => {
+		const { x, y } = await middle(name);
+		const mouse = (type: string, to: number, more = {}) =>
+			browser.call("Input.dispatchMouseEvent", { type, x: to, y, button: "left", clickCount: 1, ...more });
+		await mouse("mouseMoved", x, { button: "none" });
+		await mouse("mousePressed", x, { buttons: 1 });
+		for (const part of [0.3, 0.7, 1]) await mouse("mouseMoved", x + by * part, { buttons: 1 });
+		await mouse("mouseReleased", x + by);
+	};
+	await browser.wait('document.querySelector("[data-resizer=rail]") !== null');
+	const rail = "[data-kanban-app] > nav";
+	const first = await widthOf(rail);
+	await drag("rail", 100);
+	assert.equal(await widthOf(rail), first + 100);
+	await drag("rail", -900);
+	assert.equal(await widthOf(rail), 160, "never too narrow to use");
+	await drag("rail", 140);
+	await browser.reload();
+	await browser.wait('document.querySelector("[data-resizer=rail]") !== null');
+	assert.equal(await widthOf(rail), 300, "kept over a reload");
+	// The panel grows the other way, and its own width isn't the sidebar's.
+	await browser.click("[data-card]");
+	await browser.wait('document.querySelector("[data-resizer=panel]") !== null');
+	const panel = await widthOf("[data-panel]");
+	await drag("panel", -80);
+	assert.equal(await widthOf("[data-panel]"), panel + 80);
+	assert.equal(await widthOf(rail), 300);
+	await shot("resized");
+	await browser.evaluate(
+		'document.querySelector("[data-resizer=rail]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))',
+	);
+	await browser.wait(`Math.round(document.querySelector("${rail}").getBoundingClientRect().width) === ${first}`);
+	await browser.size(PHONE);
+	await browser.wait('document.querySelector("[data-resizer]") === null');
+});

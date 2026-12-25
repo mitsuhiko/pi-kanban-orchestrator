@@ -103,7 +103,8 @@
 	flex: none;
 	flex-direction: column;
 	gap: 1.25rem;
-	inline-size: 19rem;
+	inline-size: var(--files, 19rem);
+	max-inline-size: 60%;
 	padding: 1rem 0.75rem;
 	border-inline-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }

@@ -102,6 +102,8 @@ export const messages = boardPlugin.messages({
 		runNeeds: (count: number) => `${count} waiting for a look`,
 		stopRun: "Stop",
 		stopRunHelp: "Nothing more of it starts. Agents at work finish their cards.",
+		resize: "Resize the column",
+		resizeHelp: "Drag to resize, double-click to reset",
 		changes: "Changes",
 		fileCount: (count: number) => (count === 1 ? "1 file" : `${count} files`),
 		seeChanges: "See the changes",
