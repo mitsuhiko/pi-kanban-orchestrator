@@ -9,6 +9,7 @@ import type { Boards } from "../boards.tsx";
 import { byIdOf } from "../card/actions.tsx";
 import { CardPanel } from "../card/card-panel.tsx";
 import { ago, shownOf, useT } from "../card-state.ts";
+import { useKeptScroll } from "../parts/touch.ts";
 import { AddBoardButton } from "./add-board-button.tsx";
 import { useMyId } from "./me.ts";
 import { type AppRoute, MAIN } from "./route.ts";
@@ -22,6 +23,7 @@ export function Todo({ all, route }: { all: Boards; route: AppProps<AppRoute>["r
 		() => all.boards.flatMap((board) => todoOf(board.held.data.cards, me).map((card) => ({ board, card }))),
 		[all, me],
 	);
+	const list = useRef<HTMLDivElement>(null);
 	const picked = route.value.kind === "card" ? route.value.card : undefined;
 	const at = items.findIndex((item) => item.card.id === picked);
 	/** Where the open card stood: once it is dealt with, the one that took its place opens. */
@@ -43,6 +45,7 @@ export function Todo({ all, route }: { all: Boards; route: AppProps<AppRoute>["r
 			: elsewhere !== undefined && followed === picked
 				? { board: elsewhere, card: byIdOf(elsewhere.held).get(picked!)! }
 				: undefined;
+	useKeptScroll(list, narrow && shown !== undefined ? "" : "todo");
 	const now = Date.now();
 	if (items.length === 0 && shown === undefined)
 		return (
@@ -56,7 +59,7 @@ export function Todo({ all, route }: { all: Boards; route: AppProps<AppRoute>["r
 	return (
 		<div className={styles.todo}>
 			{narrow && shown !== undefined ? null : (
-				<div className={styles.todoList}>
+				<div className={styles.todoList} ref={list}>
 					<h1>{t("todo")}</h1>
 					<ol>
 						{items.map(({ board, card }) => {

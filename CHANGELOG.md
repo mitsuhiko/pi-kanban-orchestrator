@@ -1,3 +1,16 @@
+## [0.6.0]
+
+### Changed
+
+- On a phone the whole board scrolls, with its column tabs always in sight; a swipe goes to the next column. A dot marks a column where a card needs someone, and the first of those shows first.
+- Going back to the board finds the same column and place. A new card shows in its column.
+- Changes wrap long lines on a phone, and by touch a tap on a line comments on it.
+- By touch, Enter is a new line; the buttons add and send. Buttons have room for a finger.
+
+### Fixed
+
+- An open card and the orchestrator took only four fifths of a phone's width.
+
 ## [0.5.1]
 
 ### Fixed

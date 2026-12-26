@@ -17,6 +17,7 @@ import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { Draft, type DraftFile, NO_DRAFT } from "../slots.ts";
 import { Picture } from "./pictures.tsx";
+import { byTouch } from "./touch.ts";
 
 type Upload = { readonly key: string; readonly file: File; readonly done: number; readonly error?: string };
 
@@ -128,7 +129,7 @@ export function Composer({
 		element.style.blockSize = `${element.scrollHeight}px`;
 	}, [draft.text, field]);
 	useLayoutEffect(() => {
-		if (autoFocus) field.current?.focus();
+		if (autoFocus && !byTouch()) field.current?.focus();
 	}, [autoFocus, field]);
 	const pasted = (list: FileList | undefined): File[] => [...(list ?? [])];
 	return (
@@ -159,7 +160,7 @@ export function Composer({
 					onKeyDown?.(event);
 					if (event.defaultPrevented || event.key !== "Enter" || event.nativeEvent.isComposing) return;
 					const mod = event.metaKey || event.ctrlKey;
-					if (rows > 1 ? !mod : event.shiftKey) return;
+					if (rows > 1 || byTouch() ? !mod : event.shiftKey) return;
 					event.preventDefault();
 					onSubmit({ alt: mod });
 				}}

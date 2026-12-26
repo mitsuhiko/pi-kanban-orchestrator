@@ -127,6 +127,7 @@ export const messages = boardPlugin.messages({
 		hiddenBinary: "Not a text file",
 		hiddenLarge: "Too long to show",
 		noteOn: (where: string) => `Comment on ${where}`,
+		tapToComment: "Tap a line to comment",
 		notePlaceholder: "What about these lines?",
 		addNote: "Add comment",
 		editNote: "Edit the comment",

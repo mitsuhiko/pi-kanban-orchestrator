@@ -36,6 +36,9 @@ Drag the line beside the sidebar, the file list or an open card to resize it; do
 
 `c` jumps to the new-card field, the arrow keys move between cards, Enter opens one, Escape closes it.
 
+On a phone a board shows one column at a time: tap its tab or swipe. A dot on a tab says that a card there needs
+someone. Cards move by their menu, and in the changes a tap on a line comments on it.
+
 ## How cards move
 
 | Stage | What it means |

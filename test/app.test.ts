@@ -646,3 +646,61 @@ it("follows every kind of link of its own without loading the page anew", { time
 		await follow(`[data-inbox-request] a[href*="${part}"]`, at(part));
 	}
 });
+
+it("works by touch on a phone: swipes, keeps its place, and comments with a tap", { timeout: 45_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create([
+		SEED[0]!,
+		...Array.from({ length: 14 }, (_, at): NewCard => ({ title: `Later thing ${at + 1}`, begin: "backlog" })),
+	]);
+	await waitCards((cards) => cards.some((card) => card.stage === "review" && card.run === "idle"), "a review");
+	await browser.size(PHONE);
+	await page.open(boardAddress());
+	const shown = 'document.querySelector("[data-column]")?.dataset.column';
+	const stage = async (name: string) => browser.wait(`${shown} === ${JSON.stringify(name)}`);
+	const tap = async (x: number, y: number) => {
+		await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+		await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	};
+	// What needs someone comes first; a swipe goes to the column before.
+	await stage("review");
+	await browser.swipe(100, 600, 300, 600);
+	await stage("working");
+	await browser.swipe(100, 600, 300, 600);
+	await stage("backlog");
+	// The whole board scrolls under a finger that starts on a card, and its tabs stay in sight.
+	const board = 'document.querySelector("[data-kanban-board]").scrollTop';
+	await browser.swipe(200, 700, 200, 200);
+	await browser.wait(`${board} > 200`);
+	assert.ok((await browser.box("[data-kanban-board] [role=tablist]")).y < 80, "the tabs stay");
+	assert.equal(await browser.evaluate(shown), "backlog");
+	await shot("phone-scrolled");
+	// It glides on after the finger is gone.
+	let before = -1;
+	for (let now = await browser.evaluate<number>(board); now !== before; now = await browser.evaluate<number>(board)) {
+		before = now;
+		await new Promise((done) => setTimeout(done, 250));
+	}
+	await tap(150, 500);
+	await browser.wait('document.querySelector("[data-panel]") !== null');
+	assert.equal((await browser.box("[data-panel]")).width, PHONE.width, "the card has the whole width");
+	await browser.click('[data-panel] [aria-label="Close"]');
+	await stage("backlog");
+	assert.ok(Math.abs((await browser.evaluate<number>(board)) - before) < 2, "back where it was");
+
+	// A line that is tapped takes a comment; long ones go on below.
+	await browser.evaluate(
+		'[...document.querySelectorAll("[role=tab]")].find((e) => e.innerText.startsWith("Review")).click()',
+	);
+	await browser.click("[data-card] [data-changes-link]");
+	const line = 'document.querySelector("diffs-container")?.shadowRoot?.querySelector("[data-line]")';
+	await browser.wait(`${line} != null`);
+	const at = await browser.evaluate<{ x: number; y: number }>(
+		`(() => { const box = ${line}.getBoundingClientRect(); return { x: box.x + 40, y: box.y + box.height / 2 }; })()`,
+	);
+	await tap(at.x, at.y);
+	await browser.wait('document.querySelector("[data-writing] textarea") !== null');
+	await shot("phone-comment");
+	assert.ok(await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"));
+});

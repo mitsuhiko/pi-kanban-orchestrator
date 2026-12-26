@@ -43,6 +43,8 @@ export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card
 	const [folded, setFolded] = useState<ReadonlyMap<string, boolean>>(new Map());
 	const [writing, setWriting] = useState<Writing>();
 	const [asking, setAsking] = useState(false);
+	/** On a phone, whether the files show over the changes. */
+	const [listing, setListing] = useState(false);
 	const action = useAction(held);
 	const unsent = useUnsent(held, id);
 	const viewer = useRef<Viewer>(undefined);
@@ -116,6 +118,7 @@ export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card
 	const manage = held.can.manage;
 	const judged = card.stage === "review" && card.problem === null && (card.job === null || card.job.kind === "pr");
 	const go = (file: ChangedFile, note?: Note) => {
+		setListing(false);
 		setFolded((now) => new Map(now).set(file.path, false));
 		const line = note === undefined ? undefined : placed.get(note.id);
 		requestAnimationFrame(() =>
@@ -231,8 +234,15 @@ export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card
 			) : null}
 			<div className={own.changesBody} style={filesStyle}>
 				{narrow ? (
-					<details className={own.changesFold}>
-						<summary>{t("fileCount", files.length)}</summary>
+					<details
+						className={own.changesFold}
+						onToggle={(event) => setListing(event.currentTarget.open)}
+						open={listing}
+					>
+						<summary>
+							{t("fileCount", files.length)}
+							{write === undefined ? null : <span className={styles.quiet}>{t("tapToComment")}</span>}
+						</summary>
 						{rail}
 					</details>
 				) : (
@@ -249,6 +259,7 @@ export function ChangesPage({ held, card: id, onClose }: { held: BoardHeld; card
 						items={items}
 						onComment={comment}
 						split={split}
+						wrap={narrow}
 						viewer={viewer}
 						slot={(key) => {
 							if (key === "writing")

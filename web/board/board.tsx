@@ -10,11 +10,12 @@ import {
 	useAction,
 	useMessages,
 	useNarrowViewport,
+	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ABANDONED, AT_ONCE_MAX, type Card, type CardId, STAGES, type Status } from "../../contract.ts";
 import { messages } from "../../messages.ts";
-import { inColumn, isAbandoned, orderFor, queueOf } from "../../shared/cards.ts";
+import { inColumn, isAbandoned, markOf, orderFor, queueOf } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { byIdOf, CardMenu, isFull, mayMove, type Run } from "../card/actions.tsx";
@@ -22,6 +23,8 @@ import { ChangeLink } from "../card/change-link.tsx";
 import { shownOf, titled } from "../card-state.ts";
 import { Composer, useDraft } from "../parts/composer.tsx";
 import { Picture } from "../parts/pictures.tsx";
+import { useKeptScroll, useSwipe } from "../parts/touch.ts";
+import { Shown } from "../slots.ts";
 import { Runs, useTell } from "./orchestrator.tsx";
 
 export type BoardProps = {
@@ -40,6 +43,8 @@ export type BoardProps = {
 /** What was just done, and how to take it back. */
 type Undo = { readonly text: string; readonly back: Parameters<Run>[0] };
 const UNDO_MS = 8_000;
+/** What a card says of itself when it waits for someone. */
+const NEEDING: readonly string[] = ["asking", "review", "failed", "stalled"];
 
 export function BoardScreen({
 	held,
@@ -61,7 +66,7 @@ export function BoardScreen({
 	/** Moves on their way, as they will be. */
 	const [moving, setMoving] = useState<ReadonlyMap<CardId, Partial<Card>>>(new Map());
 	const [undo, setUndo] = useState<Undo>();
-	const [tab, setTab] = useState<string>();
+	const [tab, setTab] = usePageSlot(Shown, board);
 	const [archive, setArchive] = useState(false);
 	const byId = byIdOf(held);
 	const cards = useMemo(() => {
@@ -126,10 +131,30 @@ export function BoardScreen({
 	const firstWorking = statuses.find((status) => status.stage === "working")?.id;
 	const dragged = drag === undefined ? undefined : byId.get(drag.card);
 	const put = cards.filter((card) => card.archived);
-	const shownTab = statuses.some((status) => status.id === tab)
-		? tab
-		: statuses.find((s) => s.stage === "working")?.id;
+	const needing = (status: Status) => inColumn(cards, status.id).some((card) => NEEDING.includes(markOf(card, byId)));
+	// A phone shows one column: at first the one that needs someone, or else where the work is.
+	const [first] = useState(
+		() =>
+			statuses.find(needing) ??
+			statuses.find((each) => each.stage === "working" && inColumn(cards, each.id).length > 0) ??
+			statuses[0],
+	);
+	const tabs = statuses.filter(
+		(status) => status.id !== ABANDONED || tab === ABANDONED || inColumn(cards, ABANDONED).length > 0,
+	);
+	const shownTab = (tabs.find((status) => status.id === tab) ?? first)?.id;
 	const root = useRef<HTMLDivElement>(null);
+	useKeptScroll(root, narrow ? `${board}:${shownTab}` : board);
+	const strip = useRef<HTMLDivElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another tab may be out of sight.
+	useLayoutEffect(() => {
+		const [box, now] = [strip.current, strip.current?.querySelector<HTMLElement>("[aria-selected=true]")];
+		if (box && now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
+	}, [shownTab, narrow]);
+	const swipe = useSwipe((by) => {
+		const next = tabs[tabs.findIndex((status) => status.id === shownTab) + by];
+		if (next !== undefined) setTab(next.id);
+	});
 	/** The arrow keys go from card to card, across columns too. */
 	const onKey = (event: KeyboardEvent<HTMLElement>) => {
 		if (event.target instanceof HTMLElement && event.target.closest("textarea, input, [role=menu]") !== null) return;
@@ -158,7 +183,7 @@ export function BoardScreen({
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the cards inside.
-		<div className={styles.board} data-kanban-board="" onKeyDown={onKey} ref={root}>
+		<div className={styles.board} data-kanban-board="" onKeyDown={onKey} ref={root} {...(narrow ? swipe : {})}>
 			<header className={styles.boardHead}>
 				<h1>{name}</h1>
 				{info.config.paused ? <span className={styles.badge}>{t("pause")}</span> : null}
@@ -173,6 +198,7 @@ export function BoardScreen({
 				</button>
 				<span className={styles.grow} />
 				<button
+					aria-label={t("orchestrator")}
 					aria-pressed={orchestrating}
 					className={styles.lead}
 					data-orchestrator-open=""
@@ -180,17 +206,22 @@ export function BoardScreen({
 					type="button"
 				>
 					<SmartToyIcon />
-					{t("orchestrator")}
+					<span>{t("orchestrator")}</span>
 				</button>
 			</header>
 			{held.can.write === undefined ? null : (
-				<Capture board={board} held={held} onTold={() => onOrchestrator(true)} />
+				<Capture
+					board={board}
+					held={held}
+					onAdded={(stage) => setTab(statuses.find((status) => status.stage === stage)?.id ?? "")}
+					onTold={() => onOrchestrator(true)}
+				/>
 			)}
 			<Runs held={held} />
 			<ErrorLine text={action.error} />
 			{narrow ? (
-				<div className={styles.tabs} role="tablist">
-					{statuses.map((status) => (
+				<div className={`${styles.tabs} ${styles.columnTabs}`} ref={strip} role="tablist">
+					{tabs.map((status) => (
 						<button
 							aria-selected={status.id === shownTab}
 							key={status.id}
@@ -199,6 +230,7 @@ export function BoardScreen({
 							type="button"
 						>
 							{status.name} <span className={styles.quiet}>{inColumn(cards, status.id).length}</span>
+							{needing(status) ? <span className={styles.needsDot} /> : null}
 						</button>
 					))}
 				</div>
@@ -244,7 +276,7 @@ export function BoardScreen({
 										className={styles.stageDot}
 										data-stage={status.id === ABANDONED ? ABANDONED : status.stage}
 									/>
-									{status.name}
+									<span className={styles.columnTitle}>{status.name}</span>
 									<span className={styles.quiet}>{mine.length}</span>
 									{drag !== undefined || held.can.write === undefined ? null : status.stage === "backlog" ? (
 										<QueueAll cards={mine} held={held} onDone={setUndo} run={run} />
@@ -280,6 +312,7 @@ export function BoardScreen({
 													setDrag(on ? { card: card.id, frozen: stored } : undefined);
 													if (!on) setOver(undefined);
 												}}
+												movable={!narrow}
 												onOpen={onOpen}
 												open={open === card.id}
 												run={run}
@@ -421,7 +454,18 @@ function beforeAt(column: HTMLElement, y: number, dragged: CardId | undefined): 
 }
 
 /** One field: the first line is the title. Enter adds a card, with Cmd or Ctrl it starts too. */
-export function Capture({ held, board, onTold }: { held: BoardHeld; board: ThingId; onTold: () => void }) {
+export function Capture({
+	held,
+	board,
+	onTold,
+	onAdded,
+}: {
+	held: BoardHeld;
+	board: ThingId;
+	onTold: () => void;
+	/** Where the new card went. */
+	onAdded: (stage: "backlog" | "working") => void;
+}) {
 	const { t } = useMessages(messages);
 	const draft = useDraft(held, `${board}:new`);
 	const action = useAction(held);
@@ -443,7 +487,9 @@ export function Capture({ held, board, onTold }: { held: BoardHeld; board: Thing
 				),
 			)
 			.then((result) => {
-				if (result.kind === "done") draft.clear();
+				if (result.kind !== "done") return;
+				draft.clear();
+				onAdded(alt && !isFull(held) ? "working" : "backlog");
 			});
 	};
 	return (
@@ -504,6 +550,7 @@ const Tile = memo(function Tile({
 	open,
 	dragging,
 	run,
+	movable,
 	onOpen,
 	onDrag,
 	onArchive,
@@ -516,6 +563,8 @@ const Tile = memo(function Tile({
 	open: boolean;
 	dragging: boolean;
 	run: Run;
+	/** By dragging: not on a phone, where a finger scrolls and its menu moves it. */
+	movable: boolean;
 	onOpen: (card: CardId) => void;
 	onDrag: (on: boolean) => void;
 	onArchive: (card: Card) => void;
@@ -533,7 +582,7 @@ const Tile = memo(function Tile({
 			data-dragging={dragging ? "" : undefined}
 			data-mark={shown.mark}
 			data-open={open ? "" : undefined}
-			draggable={write !== undefined}
+			draggable={movable && write !== undefined}
 			onClick={(event) => {
 				// A link in the card goes where it says, not to the card too.
 				if (event.target instanceof Element && event.target.closest("a") !== null) return;
@@ -556,10 +605,8 @@ const Tile = memo(function Tile({
 			role="button"
 			tabIndex={0}
 		>
-			{card.cover === null || !seen.now ? null : (
-				<div className={styles.cover}>
-					<Picture file={card.cover} held={held} name="" />
-				</div>
+			{card.cover === null ? null : (
+				<div className={styles.cover}>{seen.now ? <Picture file={card.cover} held={held} name="" /> : null}</div>
 			)}
 			<div className={styles.cardHead}>
 				<span className={styles.number}>#{card.number}</span>

@@ -25,6 +25,9 @@ export const Seen = boardWeb.pageSlot<{ files: { path: string; id: string }[] }>
 /** Whether changes show side by side. */
 export const Split = boardWeb.pageSlot("split", { initial: true, stored: { version: 1, schema: bool() } });
 
+/** The column a phone shows of a board, until the page is loaded anew. */
+export const Shown = boardWeb.pageSlot<string>("shown", { initial: "" });
+
 /** How wide someone made a side column, in pixels, by its name; 0: as it comes. */
 export const Widths = boardWeb.pageSlot("width", { initial: 0, stored: { version: 1, schema: int({ min: 0 }) } });
 

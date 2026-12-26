@@ -26,8 +26,11 @@ export type ViewerItem = {
 	readonly marks: readonly { readonly key: string; readonly side: "old" | "new"; readonly line: number }[];
 };
 
+/** `split`: both sides beside each other; `wrap`: long lines go on below instead of off the side. */
+export type ViewerLayout = { readonly split: boolean; readonly wrap: boolean };
+
 export type ViewerOptions = {
-	readonly split: boolean;
+	readonly layout: ViewerLayout;
 	readonly commentable: boolean;
 	/** The page's element for `key`: a mark's, or `before:<path>` and `after:<path>` in a file's header. */
 	readonly slot: (key: string) => HTMLElement;
@@ -36,7 +39,7 @@ export type ViewerOptions = {
 
 export type Viewer = {
 	readonly setItems: (items: readonly ViewerItem[]) => void;
-	readonly setSplit: (split: boolean) => void;
+	readonly setLayout: (layout: ViewerLayout) => void;
 	readonly clearSelection: () => void;
 	readonly show: (path: string, at?: { readonly side: "old" | "new"; readonly line: number }) => void;
 	readonly destroy: () => void;

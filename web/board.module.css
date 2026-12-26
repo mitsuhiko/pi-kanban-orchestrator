@@ -1304,6 +1304,17 @@ textarea.title:focus {
 	display: none;
 }
 
+/* Someone is needed in a column a phone does not show. */
+.needsDot {
+	display: inline-block;
+	inline-size: 0.4375rem;
+	block-size: 0.4375rem;
+	margin-inline-start: 0.25rem;
+	border-radius: 50%;
+	background: var(--semantic-color-text-warning);
+	vertical-align: 0.0625rem;
+}
+
 /* ---------- to do and overview ---------- */
 
 .todo {
@@ -1522,7 +1533,69 @@ textarea.title:focus {
 	inline-size: 11rem;
 }
 
-@media (max-width: 48rem) {
+/* ---------- fingers and small screens ---------- */
+
+/* Room for a finger, on tablets too; what sits in a line of text grows only in what takes the tap. */
+@media (pointer: coarse) {
+	.iconButton {
+		inline-size: 2.75rem;
+		block-size: 2.75rem;
+	}
+
+	.lead,
+	.railRow,
+	.tabs button,
+	.columnAct,
+	.select {
+		min-block-size: 2.75rem;
+	}
+
+	.quickStart {
+		min-block-size: 2.25rem;
+		padding-inline: 1rem;
+	}
+
+	.runningRow {
+		padding-block: 0.5rem;
+	}
+
+	.check {
+		gap: 0.5rem;
+		min-block-size: 2.75rem;
+	}
+
+	.check input {
+		inline-size: 1.25rem;
+		block-size: 1.25rem;
+	}
+
+	.edit {
+		inset-block-start: -0.5rem;
+		padding: 0.75rem;
+	}
+
+	.cardMenu,
+	.quickStart,
+	.label button,
+	.draftFiles button,
+	.archiveRow .textButton,
+	.undo .textButton {
+		position: relative;
+	}
+
+	.cardMenu::after,
+	.quickStart::after,
+	.label button::after,
+	.draftFiles button::after,
+	.archiveRow .textButton::after,
+	.undo .textButton::after {
+		position: absolute;
+		inset: -0.625rem;
+		content: "";
+	}
+}
+
+@media (width < 48rem) {
 	.board,
 	.todoList,
 	.overview,
@@ -1530,19 +1603,115 @@ textarea.title:focus {
 		padding: 0.75rem;
 	}
 
+	/* The board scrolls as one, so the cards get the whole screen; its tabs stay at the top. */
 	.board {
+		gap: 0.5rem;
 		padding-block-end: 0;
+		overflow-y: auto;
 	}
 
 	.columns {
-		grid-auto-columns: 100%;
+		flex: none;
+		overflow: visible;
+	}
+
+	.column {
+		flex: 1 1 100%;
+	}
+
+	.cards {
+		padding: 0 0 5rem;
+		overflow: visible;
+	}
+
+	/* Known heights: the place kept while a card is open stays right. */
+	.card {
+		content-visibility: visible;
+	}
+
+	.columnTabs {
+		position: sticky;
+		inset-block-start: -0.75rem;
+		z-index: 2;
+		margin-inline: -0.75rem;
+		padding: 0.25rem 0.5rem;
+		background: var(--semantic-color-background-canvas);
+	}
+
+	.columnTabs button {
+		padding-inline: 0.625rem;
+	}
+
+	/* The tab says it already; what can be done with the column stays. */
+	.column h2 {
+		padding: 0;
+	}
+
+	.column h2:not(:has(.columnAct)),
+	.column h2 > :not(.columnAct) {
+		display: none;
+	}
+
+	.boardHead h1 {
+		min-inline-size: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.lead {
+		justify-content: center;
+		min-inline-size: 2.75rem;
+		padding-inline: 0.5rem;
+	}
+
+	.lead span {
+		display: none;
+	}
+
+	/* One line until it is used. */
+	.capture:not([data-used]) .composer {
+		flex-direction: row;
+		align-items: center;
+	}
+
+	.capture:not([data-used]) textarea {
+		flex: 1;
+		min-inline-size: 0;
+		padding-block: 0.625rem;
+	}
+
+	.capture:not([data-used]) .composerFoot {
+		padding: 0;
+	}
+
+	/* The ways to add it stay together, below. */
+	.capture .check {
+		flex: 1 1 75%;
+	}
+
+	.archive {
+		max-block-size: none;
+		padding-block-end: 1.5rem;
+	}
+
+	.undo {
+		position: fixed;
+		inset-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+		inline-size: max-content;
+		max-inline-size: calc(100vw - 1.5rem);
 	}
 
 	.panel,
 	.todo .panel {
 		flex: 1;
 		inline-size: 100%;
+		max-inline-size: none;
 		border: none;
+	}
+
+	.drawer .rail {
+		max-inline-size: none;
 	}
 
 	.row,
@@ -1550,13 +1719,10 @@ textarea.title:focus {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.tabs button,
-	.quickStart {
-		min-block-size: 2.25rem;
-	}
-
 	.composer textarea,
-	.field {
+	.field,
+	.select,
+	select.columnAct {
 		/* iOS zooms into a field with smaller words. */
 		font-size: 16px;
 	}

@@ -13,6 +13,7 @@ import { loadViewer } from "./viewer-load.ts";
 export function Viewed({
 	items,
 	split,
+	wrap,
 	commentable,
 	onComment,
 	slot,
@@ -20,6 +21,7 @@ export function Viewed({
 }: {
 	items: readonly ViewerItem[];
 	split: boolean;
+	wrap: boolean;
 	commentable: boolean;
 	onComment: (lines: Lines) => void;
 	slot: (key: string) => React.ReactNode;
@@ -46,7 +48,7 @@ export function Viewed({
 		}
 		return element;
 	}, []);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `split` changes on the viewer that is there.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the layout changes on the viewer that is there.
 	useEffect(() => {
 		let made: Viewer | undefined;
 		let gone = false;
@@ -54,7 +56,7 @@ export function Viewed({
 			(api) => {
 				if (gone || root.current === null) return;
 				made = api.create(root.current, {
-					split,
+					layout: { split, wrap },
 					commentable,
 					slot: slotOf,
 					onComment: (lines) => latest.current(lines),
@@ -71,7 +73,7 @@ export function Viewed({
 			setReady(undefined);
 		};
 	}, [commentable, slotOf, viewer]);
-	useLayoutEffect(() => ready?.setSplit(split), [ready, split]);
+	useLayoutEffect(() => ready?.setLayout({ split, wrap }), [ready, split, wrap]);
 	const drawn = useRef<readonly ViewerItem[]>([]);
 	useLayoutEffect(() => {
 		if (ready === undefined) return;

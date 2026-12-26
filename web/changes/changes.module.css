@@ -251,7 +251,46 @@
 	margin-block-start: 0.75rem;
 }
 
-@media (max-width: 48rem) {
+.changesFold summary span {
+	float: inline-end;
+}
+
+@media (pointer: coarse) {
+	.changesShort {
+		position: relative;
+	}
+
+	.changesShort::after {
+		position: absolute;
+		inset: -0.625rem;
+		content: "";
+	}
+
+	.foldFile {
+		padding: 0.625rem;
+		margin: -0.625rem;
+	}
+
+	.fileTree button {
+		min-block-size: 2.75rem;
+		align-items: center;
+	}
+
+	.changesFold summary {
+		padding-block: 0.5rem;
+	}
+}
+
+@media (width < 48rem) {
+	.changesHead {
+		gap: 0.25rem 0.5rem;
+		padding-block: 0.25rem;
+	}
+
+	.changesFold {
+		padding-block: 0;
+	}
+
 	.changesBody {
 		flex-direction: column;
 	}

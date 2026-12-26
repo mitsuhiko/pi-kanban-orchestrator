@@ -5,7 +5,7 @@
 
 import elanor from "@earendil-works/elanor-code-themes/shiki";
 import { CodeView, type CodeViewDiffItem, parseDiffFromFile, registerCustomTheme } from "@pierre/diffs";
-import { VIEWER, type ViewerApi, type ViewerItem, type ViewerOptions } from "./api.ts";
+import { VIEWER, type ViewerApi, type ViewerItem, type ViewerLayout, type ViewerOptions } from "./api.ts";
 
 type Mark = { readonly key: string };
 type Item = CodeViewDiffItem<Mark>;
@@ -76,23 +76,43 @@ const api: ViewerApi = {
 		shadows.observe(root, { childList: true, subtree: true });
 
 		const side = (named: string | undefined) => (named === "deletions" ? ("old" as const) : ("new" as const));
-		const settings = (split: boolean) => ({
+		// Without a pointer to hover with there is no button beside a line: a tap on the line itself comments on it.
+		const tap = options.commentable && matchMedia("(hover: none)").matches;
+		const hover = options.commentable && !tap;
+		const settings = ({ split, wrap }: ViewerLayout) => ({
 			theme: { light: "elanor-light", dark: "elanor-dark" } as never,
 			themeType: "system" as const,
 			diffStyle: split ? ("split" as const) : ("unified" as const),
-			overflow: "scroll" as const,
+			overflow: wrap ? ("wrap" as const) : ("scroll" as const),
 			lineDiffType: "word" as const,
 			stickyHeaders: true,
 			expansionLineCount: 20,
-			enableLineSelection: options.commentable,
-			enableGutterUtility: options.commentable,
-			onGutterUtilityClick: (range: Range_, context: { item: { id: string } }) => comment(range, context.item.id),
+			enableLineSelection: hover,
+			enableGutterUtility: hover,
+			...(hover
+				? {
+						onGutterUtilityClick: (range: Range_, context: { item: { id: string } }) =>
+							comment(range, context.item.id),
+					}
+				: {}),
+			...(tap
+				? {
+						onLineClick: (
+							line: { lineNumber: number; annotationSide?: string },
+							context: { item: { id: string } },
+						) =>
+							comment(
+								{ start: line.lineNumber, end: line.lineNumber, side: line.annotationSide },
+								context.item.id,
+							),
+					}
+				: {}),
 			renderAnnotation: (annotation: { metadata?: Mark }) =>
 				annotation.metadata === undefined ? undefined : options.slot(annotation.metadata.key),
 			renderHeaderPrefix: (...args: unknown[]) => options.slot(`before:${itemOf(args)}`),
 			renderHeaderMetadata: (...args: unknown[]) => options.slot(`after:${itemOf(args)}`),
 		});
-		type Range_ = { start: number; end: number; side?: string; endSide?: string };
+		type Range_ = { start: number; end: number; side?: string | undefined; endSide?: string };
 		const itemOf = (args: readonly unknown[]) => (args.at(-1) as { item: { id: string } }).item.id;
 		const comment = (range: Range_, path: string) => {
 			// A selection over both sides is about its end's side.
@@ -105,7 +125,7 @@ const api: ViewerApi = {
 				endLine: one ? Math.max(range.start, range.end) : range.end,
 			});
 		};
-		const view = new CodeView<Mark>(settings(options.split) as never);
+		const view = new CodeView<Mark>(settings(options.layout) as never);
 		view.setup(root);
 		const made = new Map<string, { from: ViewerItem; item: Item }>();
 		const build = (from: ViewerItem): Item => {
@@ -145,8 +165,8 @@ const api: ViewerApi = {
 				view.setItems(list);
 				view.render();
 			},
-			setSplit: (split) => {
-				view.setOptions(settings(split) as never);
+			setLayout: (layout) => {
+				view.setOptions(settings(layout) as never);
 				view.render();
 			},
 			clearSelection: () => view.clearSelectedLines(),
