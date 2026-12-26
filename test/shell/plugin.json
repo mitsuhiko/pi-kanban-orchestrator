@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kanban-test-shell",
+	"version": "0.0.0",
+	"title": "Test shell",
+	"description": "Stands in for the Radius shell's phone title bar in this plugin's tests."
+}

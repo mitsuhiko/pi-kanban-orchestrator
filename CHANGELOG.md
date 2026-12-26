@@ -1,3 +1,10 @@
+## [0.6.1]
+
+### Fixed
+
+- In Radius and the Pi apps on a phone, the sidebar's button takes the place their title bar keeps for it, instead of being a second menu button in the middle.
+- On a phone, the buttons and the state of an open card line up with the title bar above, and icons with the words they belong to.
+
 ## [0.6.0]
 
 ### Changed

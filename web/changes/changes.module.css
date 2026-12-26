@@ -287,6 +287,10 @@
 		padding-block: 0.25rem;
 	}
 
+	.changesHead > button:first-child {
+		margin-inline-start: -10px;
+	}
+
 	.changesFold {
 		padding-block: 0;
 	}

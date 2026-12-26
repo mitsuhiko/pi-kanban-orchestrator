@@ -2,7 +2,7 @@
 // `PI_ROAM_SHOTS` (`/tmp/pi-roam-shots`): look at them after a change of the looks.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -68,6 +68,14 @@ beforeEach(async () => {
 		"git init -q -b main && git config user.name T && git config user.email t@example.com && echo one > a && git add . && git commit -qm first",
 	);
 	page = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
+	await makeProject();
+});
+afterEach(async () => {
+	await page?.close(context);
+	await rm(folder, { recursive: true, force: true });
+});
+
+async function makeProject(): Promise<void> {
 	await page.server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		pi = await things.pi({}, ctx);
@@ -76,11 +84,7 @@ beforeEach(async () => {
 		const input = { folder: ids.folder(folder), machine };
 		project = (await makeWorkspace(things, Project, { workspace: pi, name: "Webshop", input, by }, ctx)).workspace;
 	}, context);
-});
-afterEach(async () => {
-	await page?.close(context);
-	await rm(folder, { recursive: true, force: true });
-});
+}
 
 async function asOwner<T>(fn: (ctx: Root) => Promise<T>): Promise<T> {
 	return (await page.server.client(page.as, context)).root(fn, context);
@@ -703,4 +707,36 @@ it("works by touch on a phone: swipes, keeps its place, and comments with a tap"
 	await browser.wait('document.querySelector("[data-writing] textarea") !== null');
 	await shot("phone-comment");
 	assert.ok(await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"));
+});
+
+it("lines up with the title bar a phone's shell shares with it", { timeout: 45_000 }, async () => {
+	await page.close(context);
+	// A plugin may not lie inside another one.
+	const shell = await mkdtemp(join(tmpdir(), "kanban-test-shell-"));
+	await cp(join(ROOT, "test/shell"), shell, { recursive: true });
+	await symlink(join(ROOT, "node_modules"), join(shell, "node_modules"));
+	page = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER, shell], as: owner, viewport: PHONE }, context);
+	await makeProject();
+	const { browser } = page;
+	await makeBoard();
+	await create([SEED[2]!]);
+	await waitCards((cards) => cards.some((card) => card.run === "busy" && card.session !== null), "an agent");
+	await page.open(boardAddress());
+	await browser.click("[data-card]");
+	await browser.wait('document.querySelector("[data-panel] textarea") !== null');
+	await browser.settled("[data-phone-menu]");
+	const middle = async (selector: string) => {
+		const box = await browser.box(selector);
+		return Math.round(box.x + box.width / 2);
+	};
+	const head = "[data-panel] > header";
+	// The app's button has the place the shell keeps, so there is one menu button, not two.
+	assert.equal((await browser.box('[aria-label="Show boards"]')).x, 8);
+	assert.equal(await middle(`${head} > [aria-label^="More for"]`), await middle("[data-phone-menu]"));
+	assert.equal(await middle(`${head} > [aria-label="Close"]`), PHONE.width - 24);
+	await shot("phone-shell");
+	await browser.evaluate('document.querySelector("[data-panel] [aria-label=Comment]").scrollIntoView()');
+	await shot("phone-shell-comment");
+	await browser.click('[aria-label="Show boards"]');
+	await browser.wait(has("All boards"));
 });

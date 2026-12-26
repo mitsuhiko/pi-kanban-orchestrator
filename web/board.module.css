@@ -839,6 +839,11 @@
 	resize: none;
 }
 
+/* The arrow, not the button around it, stands below the first letter. */
+.composerFoot > .iconButton:first-child {
+	margin-inline-start: -0.25rem;
+}
+
 .composerFoot {
 	display: flex;
 	flex-wrap: wrap;
@@ -1537,9 +1542,14 @@ textarea.title:focus {
 
 /* Room for a finger, on tablets too; what sits in a line of text grows only in what takes the tap. */
 @media (pointer: coarse) {
-	.iconButton {
+	.iconButton,
+	.railOpen {
 		inline-size: 2.75rem;
 		block-size: 2.75rem;
+	}
+
+	.composerFoot > .iconButton:first-child {
+		margin-inline-start: -0.625rem;
 	}
 
 	.lead,
@@ -1571,6 +1581,7 @@ textarea.title:focus {
 
 	.edit {
 		inset-block-start: -0.5rem;
+		inset-inline-end: -0.75rem;
 		padding: 0.75rem;
 	}
 
@@ -1685,6 +1696,10 @@ textarea.title:focus {
 		padding: 0;
 	}
 
+	.capture:not([data-used]) .composerFoot > .iconButton {
+		margin: 0;
+	}
+
 	/* The ways to add it stay together, below. */
 	.capture .check {
 		flex: 1 1 75%;
@@ -1712,6 +1727,35 @@ textarea.title:focus {
 
 	.drawer .rail {
 		max-inline-size: none;
+	}
+
+	/* The buttons at a row's ends stand below those of the title bar above: 40px apart, 24px from the edge. */
+	.panelHead {
+		padding-inline-end: 4px;
+	}
+
+	/* One digit or two, the state stands at one place: its dot below that of the machine in Radius's bar. */
+	.panelHead > .number {
+		min-inline-size: 28px;
+		margin-inline-end: -2px;
+	}
+
+	.panelHead > button {
+		inline-size: 40px;
+		block-size: 44px;
+		margin: 0;
+	}
+
+	.panelHead > button + button {
+		margin-inline-start: -0.5rem;
+	}
+
+	.panelHead > button:first-child {
+		margin-inline-start: -12px;
+	}
+
+	.boardHead > .iconButton:first-child {
+		margin-inline-start: -10px;
 	}
 
 	.row,

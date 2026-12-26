@@ -2,12 +2,20 @@
 // board; at a session, the session; at a place, its board or the offer of one. The sidebar stays mounted: collapsed
 // behind a button on a phone.
 
+import { IconButton } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, sessionOf } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { AppCannotShow, type AppProps, MenuIcon, useNarrowViewport, useSheet } from "@earendil-works/pi-roam/v1/web";
-import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
+import {
+	AppCannotShow,
+	type AppProps,
+	DockToRightIcon,
+	MenuIcon,
+	useNarrowViewport,
+	useSheet,
+} from "@earendil-works/pi-roam/v1/web";
+import { TitleBarItem, usePhoneNavigation, useSharedPhoneBar } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { BoardApp } from "../../contract.ts";
 import styles from "../board.module.css";
 import { useBoards } from "../boards.tsx";
@@ -21,6 +29,12 @@ import type { AppRoute } from "./route.ts";
 import { Sessions } from "./sessions.tsx";
 import { Rail } from "./sidebar.tsx";
 import { Todo } from "./todo.tsx";
+
+/** Radius and the Pi apps share their title bar on a phone, and keep a place in it for the app's sidebar button. */
+function SharedRail({ rail }: { rail: ReactNode }) {
+	usePhoneNavigation({ rail, row: null, notice: undefined });
+	return null;
+}
 
 export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 	const t = useT();
@@ -38,6 +52,25 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 		last.current = shown;
 	}, [shown, drawer, close]);
 	const railStyle = useColumn("rail");
+	const { open } = sheet;
+	const opens = useRef(open);
+	opens.current = open;
+	const shared = useSharedPhoneBar();
+	const opener = useMemo(
+		() => (
+			<IconButton
+				aria-expanded={drawer}
+				aria-label={t("openRail")}
+				className={shared ? undefined : styles.railOpen}
+				density={shared ? "default" : "compact"}
+				hierarchy="tertiary"
+				onClick={() => opens.current("rail")}
+			>
+				{shared ? <DockToRightIcon /> : <MenuIcon />}
+			</IconButton>
+		),
+		[drawer, shared, t],
+	);
 	const rail = (
 		<Rail
 			all={all}
@@ -52,17 +85,11 @@ export function BoardsApp({ root, path, focus, route }: AppProps<AppRoute>) {
 				{walk}
 				{parts}
 				{narrow ? (
-					<TitleBarItem id="mitsuhiko.kanbanestrator.rail">
-						<button
-							aria-expanded={drawer}
-							aria-label={t("openRail")}
-							className={styles.iconButton}
-							onClick={() => sheet.open("rail")}
-							type="button"
-						>
-							<MenuIcon />
-						</button>
-					</TitleBarItem>
+					shared ? (
+						<SharedRail rail={opener} />
+					) : (
+						<TitleBarItem id="mitsuhiko.kanbanestrator.rail">{opener}</TitleBarItem>
+					)
 				) : null}
 				{narrow ? (
 					drawer ? (
