@@ -102,6 +102,7 @@ export const messages = boardPlugin.messages({
 		guide: "Instructions for the orchestrator",
 		guideHelp:
 			"What it goes by in everything it does: when to decide itself and when to ask you, how to judge results, what to report. Like an AGENTS.md, but agents can't change it.",
+		runCount: (count: number) => `${count} runs`,
 		runDone: (done: number, all: number) => `${done} of ${all} done`,
 		runAbandoned: (count: number) => `${count} abandoned`,
 		runRunning: (count: number) => `${count} running`,

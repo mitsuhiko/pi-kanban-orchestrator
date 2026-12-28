@@ -740,3 +740,52 @@ it("lines up with the title bar a phone's shell shares with it", { timeout: 45_0
 	await browser.click('[aria-label="Show boards"]');
 	await browser.wait(has("All boards"));
 });
+
+it("keeps many runs to one line, which opens to a list that scrolls", { timeout: 45_000 }, async () => {
+	const { browser } = page;
+	const titles = [
+		"Virtual threads: stacks or coroutines",
+		"Linux, and the plan for library, intrinsics and Windows",
+		"Fewer allocations",
+		"Trial: errors in signatures",
+		"Shorter services: `provide x;` and `needs A, B`",
+		"Structured concurrency in the language, and the build in simp",
+		"Faster tests",
+	];
+	await makeBoard(`
+if (mine === undefined) {
+	const cards = all.filter((c) => c.stage === "backlog").map((c) => c.id);
+	const titles = ${JSON.stringify(titles)};
+	for (const [at, title] of titles.entries()) await ${NS}run({ board, title, goal: "", cards: cards.slice(at, at + 1) });
+	return 1;
+}
+await tools.bash({ command: "sleep 100" }); return 1;`);
+	await create(titles.map((title) => ({ title, begin: "backlog" as const })));
+	await page.open(boardAddress("/-/~orchestrator"));
+	await browser.click("[data-orchestrator] textarea");
+	await browser.type("[data-orchestrator] textarea", "Go");
+	await browser.enter();
+	await browser.wait('document.querySelector("[data-runs]")?.innerText.includes("7 runs")');
+	await browser.wait('document.querySelector("[data-runs]").innerText.includes("3 running")');
+	await shot("runs-beside");
+	await browser.click('[data-orchestrator] [aria-label="Close"]');
+	assert.ok((await browser.box("[data-runs]")).height < 48, "one line");
+	assert.equal(await browser.evaluate('document.querySelectorAll("[data-run]").length'), 0);
+	await browser.click("[data-runs]");
+	await browser.wait('document.querySelectorAll("[data-run]").length === 7');
+	const list = 'document.querySelector("[data-run]").parentElement';
+	assert.ok(
+		await browser.evaluate<boolean>(`${list}.clientHeight < 200 && ${list}.scrollHeight > ${list}.clientHeight`),
+	);
+	await shot("runs");
+	await browser.size(PHONE);
+	await browser.settled("[data-runs]");
+	await shot("phone-runs");
+	assert.ok((await browser.box("[data-runs]")).height < 48, "one line on a phone too");
+	assert.ok((await browser.box("[data-runs] > b")).x < 40, "named first");
+	assert.ok((await browser.box("[data-runs] > svg")).x > 330, "the arrow last");
+	assert.ok(await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"));
+	// It stays as someone left it.
+	await browser.reload();
+	await browser.wait('document.querySelectorAll("[data-run]").length === 7');
+});

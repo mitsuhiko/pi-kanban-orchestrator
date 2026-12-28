@@ -8,6 +8,7 @@ import {
 	DockToRightIcon,
 	EditIcon,
 	ErrorLine,
+	ExpandMoreIcon,
 	OpenInFullIcon,
 	SmartToyIcon,
 	useAction,
@@ -16,13 +17,14 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { useRef } from "react";
+import type { Card, CardId } from "../../contract.ts";
 import { isAbandoned, isDone, markOf } from "../../shared/cards.ts";
 import styles from "../board.module.css";
 import type { BoardHeld } from "../board-hold.ts";
 import { byIdOf } from "../card/actions.tsx";
 import { useT } from "../card-state.ts";
 import { Composer, type DraftNow, useDraft } from "../parts/composer.tsx";
-import { Wide } from "../slots.ts";
+import { RunsOpen, Wide } from "../slots.ts";
 
 /** Sends a draft to the orchestrator; a retry of the same words says them once. */
 export function useTell(held: BoardHeld, draft: DraftNow, told: () => void) {
@@ -139,52 +141,87 @@ function First({ held, board }: { held: BoardHeld; board: string }) {
 	);
 }
 
-/** The active runs: how far each is, and what holds it up. */
+/** How far some cards are together: what is done, under way and waiting for a person. */
+function Progress({ cards, byId }: { cards: readonly Card[]; byId: ReadonlyMap<CardId, Card> }) {
+	const t = useT();
+	const marks = cards.map((card) => markOf(card, byId));
+	const count = (...which: string[]) => marks.filter((mark) => which.includes(mark)).length;
+	const done = cards.filter(isDone).length;
+	const given = cards.filter(isAbandoned).length;
+	const running = count("running", "working");
+	const queued = count("queued", "blocked");
+	const needs = count("asking", "review", "failed", "stalled", "stopped");
+	const parts = [
+		t("runDone", done, cards.length),
+		...(given > 0 ? [t("runAbandoned", given)] : []),
+		...(running > 0 ? [t("runRunning", running)] : []),
+		...(queued > 0 ? [t("queuedCount", queued)] : []),
+	];
+	return (
+		<>
+			<progress aria-label={t("runDone", done, cards.length)} max={Math.max(cards.length, 1)} value={done} />
+			<span className={styles.runCounts}>
+				<span className={styles.quiet}>{parts.join(" · ")}</span>
+				{needs === 0 ? null : (
+					<span className={styles.mark} data-tone="warning">
+						{t("runNeeds", needs)}
+					</span>
+				)}
+			</span>
+		</>
+	);
+}
+
+/** The active runs. More than one is a single line for all of them, which opens to a list that scrolls. */
 export function Runs({ held }: { held: BoardHeld }) {
 	const t = useT();
 	const action = useAction(held);
 	const byId = byIdOf(held);
+	const [opened, setOpened] = usePageSlot(RunsOpen);
 	const active = held.data.runs.filter((run) => run.state === "active");
 	if (active.length === 0) return null;
+	const many = active.length > 1;
+	const cardsOf = (ids: Iterable<CardId>) => [...ids].flatMap((id) => byId.get(id) ?? []);
+	const write = held.can.write;
 	return (
 		<div className={styles.runs}>
-			{active.map((run) => {
-				const cards = run.cards.flatMap((id) => byId.get(id) ?? []);
-				const marks = cards.map((card) => markOf(card, byId));
-				const count = (...which: string[]) => marks.filter((mark) => which.includes(mark)).length;
-				const done = cards.filter(isDone).length;
-				const given = cards.filter(isAbandoned).length;
-				const parts = [
-					t("runDone", done, run.cards.length),
-					...(given > 0 ? [t("runAbandoned", given)] : []),
-					...(count("running", "working") > 0 ? [t("runRunning", count("running", "working"))] : []),
-					...(count("queued", "blocked") > 0 ? [t("queuedCount", count("queued", "blocked"))] : []),
-				];
-				const needs = count("asking", "review", "failed", "stalled", "stopped");
-				const write = held.can.write;
-				return (
-					<section aria-label={run.title} className={styles.run} data-run={run.id} key={run.id} title={run.goal}>
-						<b className={styles.runTitle}>{run.title}</b>
-						<progress aria-label={t("runDone", done, run.cards.length)} max={run.cards.length} value={done} />
-						<span className={styles.quiet}>{parts.join(" · ")}</span>
-						{needs === 0 ? null : (
-							<span className={styles.mark} data-tone="warning">
-								{t("runNeeds", needs)}
-							</span>
-						)}
-						{write === undefined ? null : (
-							<button
-								className={styles.textButton}
-								onClick={() => void action.run((ctx) => write.stopRun({ run: run.id }, ctx))}
-								title={t("stopRunHelp")}
-								type="button"
-							>
-								{t("stopRun")}
-							</button>
-						)}
-					</section>
-				);
-			})}
+			{many ? (
+				<button
+					aria-expanded={opened}
+					className={`${styles.run} ${styles.runsHead}`}
+					data-runs=""
+					onClick={() => setOpened(!opened)}
+					type="button"
+				>
+					<b className={styles.runTitle}>{t("runCount", active.length)}</b>
+					{/* A card in two runs counts once. */}
+					<Progress byId={byId} cards={cardsOf(new Set(active.flatMap((run) => run.cards)))} />
+					<ExpandMoreIcon />
+				</button>
+			) : null}
+			{many && !opened ? null : (
+				<div className={styles.runList}>
+					{active.map((run) => (
+						<section aria-label={run.title} className={styles.run} data-run={run.id} key={run.id}>
+							<b className={styles.runTitle} title={run.goal === "" ? run.title : `${run.title}\n${run.goal}`}>
+								{run.title}
+							</b>
+							<Progress byId={byId} cards={cardsOf(run.cards)} />
+							{write === undefined ? null : (
+								<button
+									aria-label={`${t("stopRun")}: ${run.title}`}
+									className={styles.textButton}
+									onClick={() => void action.run((ctx) => write.stopRun({ run: run.id }, ctx))}
+									title={t("stopRunHelp")}
+									type="button"
+								>
+									{t("stopRun")}
+								</button>
+							)}
+						</section>
+					))}
+				</div>
+			)}
 			<ErrorLine text={action.error} />
 		</div>
 	);

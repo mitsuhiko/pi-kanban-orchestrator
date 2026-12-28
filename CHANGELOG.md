@@ -1,3 +1,9 @@
+## [0.6.2]
+
+### Changed
+
+- Several runs show as one line that sums them up. It opens to a compact list that scrolls, and stays as you left it.
+
 ## [0.6.1]
 
 ### Fixed

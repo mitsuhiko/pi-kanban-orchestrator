@@ -31,5 +31,8 @@ export const Shown = boardWeb.pageSlot<string>("shown", { initial: "" });
 /** How wide someone made a side column, in pixels, by its name; 0: as it comes. */
 export const Widths = boardWeb.pageSlot("width", { initial: 0, stored: { version: 1, schema: int({ min: 0 }) } });
 
+/** Whether several runs show one by one, rather than as one line. */
+export const RunsOpen = boardWeb.pageSlot("runs", { initial: false, stored: { version: 1, schema: bool() } });
+
 /** Whether an open card fills the space beside the sidebar, its session beside it. */
 export const Wide = boardWeb.pageSlot("wide", { initial: false, stored: { version: 1, schema: bool() } });
