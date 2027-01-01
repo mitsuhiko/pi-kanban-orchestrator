@@ -53,8 +53,7 @@ import { messages } from "../messages.ts";
 import { boardPlugin } from "../plugin.ts";
 import { withAbandoned } from "../shared/cards.ts";
 
-/** What a card keeps that the board's list doesn't show. */
-const Inner = obj({
+const innerV1 = {
 	description: str(),
 	/** The commit its branch was at when it landed. */
 	landedTip: str(),
@@ -72,6 +71,17 @@ const Inner = obj({
 	reminded: bool(),
 	/** Its agent stopped to wait for `blockedBy`. */
 	waiting: bool(),
+};
+/** Version 1, as 0.1.0 to 0.7.0 stored it: never changed. */
+const InnerV1 = obj(innerV1);
+/** What a card keeps that the board's list doesn't show. */
+const Inner = obj({
+	...innerV1,
+	/**
+	 * A person's approval (`landedBy`) that outlasts a merge conflict: the base's commit the landing conflicted with.
+	 * While it is set, `ready` lands the card. `""`: none.
+	 */
+	approved: str(),
 });
 type Inner = Static<typeof Inner>;
 const FIRST_INNER: Inner = {
@@ -84,6 +94,7 @@ const FIRST_INNER: Inner = {
 	judged: 0,
 	reminded: false,
 	waiting: false,
+	approved: "",
 };
 
 export const StoredCard = obj({ board: BoardId, card: CardId, rev: int(), body: Card, inner: Inner });
@@ -125,7 +136,7 @@ export type StoredNote = Static<typeof StoredNote>;
 const oneCard = { board: BoardId, card: CardId };
 
 export const BoardStore = boardPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		boards: queries(StoredBoard, { all: obj({}), one: obj({ board: BoardId }) }),
@@ -208,7 +219,8 @@ const BoardsV1 = boardPlugin.table("boards", {
 
 const Boards = evolveTable(BoardsV1, (t) => t.add("atOnce", int({ default: AT_ONCE })));
 
-const Cards = boardPlugin.table("cards", {
+/** Version 1, as 0.1.0 to 0.7.0 stored it: never changed. */
+const CardsV1 = boardPlugin.table("cards", {
 	version: 1,
 	columns: {
 		board: BoardId,
@@ -216,11 +228,18 @@ const Cards = boardPlugin.table("cards", {
 		session: str(),
 		rev: int(),
 		body: json(Card, { version: 1 }),
-		inner: json(Inner, { version: 1 }),
+		inner: json(InnerV1, { version: 1 }),
 	},
 	key: ["board", "card"],
 	indexes: { by_session: ["session", "board", "card"] },
 });
+
+const Cards = evolveTable(CardsV1, (t) =>
+	t.json(
+		"inner",
+		json(Inner, { version: 2, migrate: (old) => ({ ...(old as Static<typeof InnerV1>), approved: "" }) }),
+	),
+);
 
 const Entries = boardPlugin.table("entries", {
 	version: 1,

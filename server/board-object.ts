@@ -53,6 +53,7 @@ import {
 	moved,
 	newCard,
 	orderFor,
+	STILL_APPROVED,
 	takesPlace,
 	unblocked,
 } from "../shared/cards.ts";
@@ -71,6 +72,16 @@ type Root = Ctx<PiRoamPrincipal>;
 const SENDS_BACK = 3;
 
 type ErrorKey = Extract<Parameters<typeof messages.message>[0], `error${string}`>;
+
+/** Ends an approval kept through a merge conflict, and says so; nothing where there is none. */
+function approvalEnded({ body, inner }: Pick<StoredCard, "body" | "inner">) {
+	if (inner.approved === "") return { body: {}, inner: {}, entries: [] };
+	return {
+		body: body.progress === STILL_APPROVED ? { progress: "" } : {},
+		inner: { approved: "" },
+		entries: [event("The approval no longer holds. The card will be offered for review again.")],
+	};
+}
 
 function no(key: Exclude<ErrorKey, "errorDirty">): never {
 	throw invalid("args", `kanbanestrator: ${key}`, { message: messages.message(key) });
@@ -230,6 +241,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 				await change(
 					card,
 					({ body, inner }) => {
+						const ended = approvalEnded({ body, inner });
 						const title = asked.title?.trim();
 						if (title === "") no("errorCard");
 						// The agent has read the old one: it hears of the new.
@@ -241,6 +253,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 							!(caller.kind === "agent" && caller.session === body.session);
 						return {
 							body: {
+								...(said ? ended.body : {}),
 								...(title === undefined ? {} : { title }),
 								...(asked.description === undefined ? {} : { excerpt: excerptOf(asked.description) }),
 								...(asked.labels === undefined ? {} : { labels: [...new Set(asked.labels)] }),
@@ -249,9 +262,13 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 									? {}
 									: { autoStart: asked.autoStart && body.stage === "backlog" }),
 							},
-							inner: asked.description === undefined ? {} : { description: asked.description },
+							inner: {
+								...(asked.description === undefined ? {} : { description: asked.description }),
+								...(said ? ended.inner : {}),
+							},
 							entries: said
 								? [
+										...ended.entries,
 										entry(
 											by,
 											"event",
@@ -306,7 +323,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						// The request goes with it (`request: ""`): the engine stops following and withdraws it.
 						return {
 							body: { job: newJob("land"), problem: null },
-							inner: { landedBy: by.kind === "person" ? by.name : "" },
+							inner: { landedBy: by.kind === "person" ? by.name : "", approved: "" },
 						};
 					},
 					ctx,
@@ -486,7 +503,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 										problem: null,
 										autoStart: false,
 									},
-									inner: { judged: 0, reminded: false, request: "", base: "" },
+									inner: { judged: 0, reminded: false, request: "", base: "", approved: "" },
 									entries: [said],
 								};
 							},
@@ -520,7 +537,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 										asking: false,
 										progress: "",
 									},
-									inner: { waiting: false, landedTip: "" },
+									inner: { waiting: false, landedTip: "", approved: "" },
 									entries: [said],
 								};
 							},
@@ -554,10 +571,14 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					);
 					await change(
 						card,
-						({ body }) => {
+						({ body, inner }) => {
 							if (body.stage !== to.stage && body.job !== null) no("errorBusy");
+							// Moved to another stage by hand: what happens to it is no longer the landing's.
+							const ended = body.stage === to.stage ? undefined : approvalEnded({ body, inner });
 							return {
+								...ended,
 								body: {
+									...ended?.body,
 									status,
 									stage: to.stage,
 									order,
@@ -583,7 +604,15 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					const notes = send ? await unsent(card, by, ctx) : [];
 					if (text.trim() === "" && (files ?? []).length === 0 && notes.length === 0) return null;
 					const said = entry(by, "comment", withNotes(text, notes), send ? "pending" : "none");
-					await change(card, () => ({ entries: [said], files: files ?? [], entryOf: said.id }), ctx);
+					await change(
+						card,
+						(now) => {
+							// Asked for something new: that is looked at before it lands.
+							const ended = send ? approvalEnded(now) : { entries: [] };
+							return { ...ended, entries: [said, ...ended.entries], files: files ?? [], entryOf: said.id };
+						},
+						ctx,
+					);
 					await sentNotes(card, notes, ctx);
 					return null;
 				},
@@ -614,7 +643,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 							if (now.body.job !== null && now.body.job.kind !== "pr") no("errorBusy");
 							return {
 								body: { ...moved(now.body, row.statuses, "working"), job: null, problem: null },
-								inner: { reminded: false },
+								inner: { reminded: false, approved: "" },
 								entries: [said],
 								files: files ?? [],
 								entryOf: said.id,
@@ -792,6 +821,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 														? null
 														: { kind: now.body.job.kind, text: "Stopped." },
 											},
+											inner: { approved: "" },
 											entries: [event("Stopped what was under way.", by)],
 										},
 							ctx,
@@ -801,6 +831,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					if (body.session === null) return no("errorNoAgent");
 					await maySend(body.session, ctx);
 					const session = body.session;
+					await change(card, (now) => (now.inner.approved === "" ? undefined : approvalEnded(now)), ctx);
 					await runtime.value.host.root(async (root) => {
 						await (await root.get(SessionControl, { session })).stop({}, root);
 					}, ctx);
@@ -927,6 +958,11 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					await committed(row, ctx);
 					return null;
 				},
+				approved: async ({ card }, ctx) => {
+					const row = await cardNow(card, ctx);
+					own(row);
+					return row.inner.approved !== "";
+				},
 				ready: async ({ card, summary, files, request }, ctx) => {
 					const row = await cardNow(card, ctx);
 					own(row);
@@ -937,10 +973,23 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						card,
 						(now) => {
 							if (now.body.stage !== "working" && now.body.stage !== "review") no("errorStage");
+							// Approved before a merge conflict: it lands now, or what else stops it goes to a person. `approved` stays
+							// until then, so the same conflict again is known.
+							const lands = now.inner.approved !== "";
 							return {
-								body: { ...toReview(now.body, statuses), summary, progress: "" },
+								body: {
+									...toReview(now.body, statuses),
+									summary,
+									progress: "",
+									...(lands ? { job: newJob("land") } : {}),
+								},
 								inner: { request: request ?? "", reminded: false, waiting: false },
-								entries: [said],
+								entries: lands
+									? [
+											said,
+											event(`Landing again: ${now.inner.landedBy} approved it before the merge conflict.`),
+										]
+									: [said],
 								files: files ?? [],
 								entryOf: said.id,
 							};
@@ -982,7 +1031,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 							if (body.job !== null) no("errorBusy");
 							return {
 								body: { summary, job: newJob("land"), problem: null },
-								inner: { landedBy: "" },
+								inner: { landedBy: "", approved: "" },
 								entries: [said],
 							};
 						},
@@ -1019,7 +1068,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 									asking: false,
 									progress: "",
 								},
-								inner: { waiting: false, landedTip: "" },
+								inner: { waiting: false, landedTip: "", approved: "" },
 								entries: [
 									...(summary === undefined ? [] : [entry(by, "comment", summary)]),
 									event("Closed without landing.", by),
@@ -1048,7 +1097,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						card,
 						({ body }) => ({
 							body: { ...toReview(body, statuses), summary, progress: "", job: newJob("land") },
-							inner: { landedBy: "", reminded: false },
+							inner: { landedBy: "", reminded: false, approved: "" },
 							entries: [said],
 						}),
 						ctx,

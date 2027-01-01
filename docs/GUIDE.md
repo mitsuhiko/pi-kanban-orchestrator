@@ -48,6 +48,10 @@ someone. Cards move by their menu, and in the changes a tap on a line comments o
 | Review | The agent offers its work |
 | Done | Landed, or closed without landing. The worktree is gone, the session moved to the project folder |
 
+**An approval lasts through a merge conflict.** If a card you told to land conflicts with the base, its agent merges, and the
+card then lands by itself once the board's checks pass. It asks you again if anything else stops it: a check fails, or the
+agent didn't solve the conflict. So it does if you write to its agent, change the card's description or stop it meanwhile.
+
 **Close without landing** is for cards whose result is an answer and not a change: research, a prototype. Pick it on a card
 in review or in its menu. The card is done, nothing is merged, and cards that wait for it can start. Its work stays on its
 branch, which the card names, and its changes can still be read. Archive the card to throw the branch away. Its own agent

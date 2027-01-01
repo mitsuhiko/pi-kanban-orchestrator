@@ -402,7 +402,8 @@ one.
 
 1. **Preconditions.** The worktree is clean and the card's branch is checked out.
 2. **Update.** Fetch if publishing remotely. Bring the base into the card's worktree: a rebase for the rebase shape, a
-   merge for the others. On a conflict, abort, move the card to Working and tell the agent.
+   merge for the others. On a conflict, abort, move the card to Working and tell the agent. A person's approval holds
+   through it: when the agent offers the card again, it lands without a review, unless it is the same conflict again.
 3. **Check** the result in the worktree. On a failure, do the same with the output.
 4. **Build the commit.** For squash and merge commits this uses exactly the tree that was checked, so what lands is what
    was tested.

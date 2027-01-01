@@ -216,7 +216,9 @@ export type LandAnswer =
 	/** A pull request is open at `url`. */
 	| { readonly kind: "pr"; readonly url: string; readonly tip: string }
 	/** For the card's agent: `text` says what to solve. */
-	| { readonly kind: "agent"; readonly why: "conflict" | "checks" | "dirty"; readonly text: string }
+	| { readonly kind: "agent"; readonly why: "checks" | "dirty"; readonly text: string }
+	/** As `agent`: `from` is the base's commit the branch conflicts with. */
+	| { readonly kind: "agent"; readonly why: "conflict"; readonly text: string; readonly from: string }
 	/** For a person. */
 	| { readonly kind: "person"; readonly text: string };
 
@@ -248,7 +250,7 @@ export async function land(run: Run, repo: Repo, place: Place, options: LandOpti
 			return { kind: "nothing", tip: before };
 
 		const conflict = await broughtUpTo(run, place, from, options.shape);
-		if (conflict !== undefined) return { kind: "agent", why: "conflict", text: conflict };
+		if (conflict !== undefined) return { kind: "agent", why: "conflict", text: conflict, from };
 		const tip = await must(run, place.path, ["rev-parse", "HEAD"]);
 		const tree = await must(run, place.path, ["rev-parse", "HEAD^{tree}"]);
 		// Every change of the branch is in the base already (another card brought it): the commit would be empty.

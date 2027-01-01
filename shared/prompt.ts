@@ -83,10 +83,16 @@ export function cardSection(card: Card, blockers: readonly Card[]): string {
 }
 
 /** What an agent is told when landing hands the card back. */
-export function handedBack(why: "conflict" | "checks" | "dirty", base: string, text: string): string {
+export function handedBack(
+	why: "conflict" | "checks" | "dirty",
+	base: string,
+	text: string,
+	/** Who approved it, if that still holds. */
+	approvedBy = "",
+): string {
 	switch (why) {
 		case "conflict":
-			return `Landing stopped: ${text}\n\nMerge \`${base}\` into your branch, resolve the conflicts so that both changes keep working, test, commit, and use ready again.`;
+			return `Landing stopped: ${text}\n\nMerge \`${base}\` into your branch, resolve the conflicts so that both changes keep working, test, commit, and use ready again. Its summary becomes the commit's message: describe the whole change, not only the merge.${approvedBy === "" ? "" : ` ${approvedBy} approved the card, and that still holds: it then lands without another review. So change nothing beyond what the merge needs. If it needs more than that, ask a person first.`}`;
 		case "checks":
 			return `Landing stopped because a check failed on the result merged with \`${base}\` (your branch now contains it):\n\n${text}\n\nFix it, commit, and use ready again.`;
 		case "dirty":

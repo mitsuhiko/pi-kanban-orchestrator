@@ -283,8 +283,11 @@ it("gives a conflict back to the agent, and archiving asks before unlanded work 
 			`await tools.bash({ command: "echo theirs > a && git commit -qam x" }); await ${NS}ready({ board, card: mine.id, summary: "Changed a" }); return 1;`,
 		),
 		"Offered.",
+		// It says it merged and didn't: the approval holds once, then a person is asked.
 		turn(`await ${NS}ready({ board, card: mine.id, summary: "Again" }); return 1;`),
 		"Offered again.",
+		turn(`await ${NS}ready({ board, card: mine.id, summary: "And again" }); return 1;`),
+		"Offered once more.",
 	]);
 	const id = await as(owner, async (ctx) => {
 		const [made] = await (await held(ctx)).write.create({ cards: [plain("Card", { begin: "now" })] }, ctx);
@@ -293,8 +296,11 @@ it("gives a conflict back to the agent, and archiving asks before unlanded work 
 	const offered = await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
 	sh("echo ours > a && git commit -qam y");
 	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
-	await waitCard(id, (card) => card.summary === "Again" && card.run === "idle", "the second offer");
-	assert.ok((await transcript(offered.session!)).includes("conflicts in:"));
+	const asks = (card: Card) => card.stage === "review" && card.summary === "And again" && card.run === "idle";
+	assert.equal((await waitCard(id, asks, "the offer for review")).job, null);
+	const said = await transcript(offered.session!);
+	assert.equal(said.match(/conflicts in:/g)?.length, 2);
+	assert.equal(said.match(/approved the card, and that still holds/g)?.length, 1);
 
 	await as(owner, async (ctx) => (await held(ctx)).manage.archive({ card: id, archived: true }, ctx));
 	const asked = await waitCard(id, (card) => card.problem?.kind === "archive", "the question");
@@ -737,4 +743,83 @@ return 1;`),
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 	});
+});
+
+const MERGE = `await tools.bash({ command: "git merge -q main; echo both > a && git commit -qam merged" });`;
+const CHANGE = `await tools.bash({ command: "echo theirs > a && git commit -qam x" });`;
+const OFFER = (summary: string) => `await ${NS}ready({ board, card: mine.id, summary: "${summary}" }); return 1;`;
+
+/** A card offered with a change that main, changed since, conflicts with. */
+async function conflicting(config: Partial<typeof FIRST_CONFIG> = {}): Promise<Card> {
+	const id = await as(owner, async (ctx) => {
+		const { write, settings } = await held(ctx);
+		await settings.configure({ config: { ...FIRST_CONFIG, ...config } }, ctx);
+		return (await write.create({ cards: [plain("Card", { begin: "now" })] }, ctx))[0]!;
+	});
+	const offered = await waitCard(id, (card) => card.stage === "review" && card.run === "idle", "the review");
+	sh("echo ours > a && git commit -qam y");
+	return offered;
+}
+
+const openRequests = () =>
+	as(owner, async (ctx) => (await (await ctx.get(RequestInbox, {})).actionablePage({ limit: 10 }, ctx)).rows.length);
+
+it("lands an approved card by itself once its agent solved a merge conflict", async () => {
+	await script([turn(CHANGE + OFFER("First")), "Offered.", turn(MERGE + OFFER("Whole")), "Merged."]);
+	const { id, session } = await conflicting({ checks: ["grep -q . a"] });
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
+	const done = await waitCard(id, (card) => card.stage === "done" && card.job === null, "the landing");
+	assert.equal(done.problem, null);
+	assert.equal(sh("cat a"), "both");
+	assert.equal(sh("git log --format=%s"), "Card\ny\nfirst");
+	assert.ok((await transcript(session!)).includes("approved the card, and that still holds"));
+	assert.equal(await openRequests(), 0);
+	await as(owner, async (ctx) => {
+		const { entries } = await (await held(ctx)).read.card({ card: id }, ctx);
+		const events = entries.map((each) => each.text);
+		assert.ok(events.some((text) => text.startsWith("Landing again: ")));
+		assert.ok(events.some((text) => /^Landed in main .* Approved by /.test(text)));
+	});
+});
+
+it("asks again when a check fails after the merge", async () => {
+	await script([
+		turn(CHANGE + OFFER("First")),
+		"Offered.",
+		turn(MERGE + OFFER("Merged")),
+		"Merged.",
+		turn(`await tools.bash({ command: "echo ok > ok && git add ok && git commit -qm ok" }); ${OFFER("Fixed")}`),
+		"Fixed.",
+	]);
+	const { id } = await conflicting({ checks: ["test -f ok"] });
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
+	const asks = (card: Card) => card.stage === "review" && card.summary === "Fixed" && card.run === "idle";
+	assert.equal((await waitCard(id, asks, "the review")).job, null);
+	assert.equal(sh("git log --format=%s"), "y\nfirst");
+	assert.equal(await openRequests(), 1);
+});
+
+it("asks again when a person wants something else while the conflict is solved", async () => {
+	await script([
+		turn(CHANGE + OFFER("First")),
+		"Offered.",
+		turn(
+			`await tools.bash({ command: "until test -f ${folder}/.git/go; do sleep 0.1; done" }); ${MERGE}${OFFER("Merged")}`,
+		),
+		"Merged.",
+		"Noted.",
+	]);
+	const { id } = await conflicting();
+	await as(owner, async (ctx) => (await held(ctx)).manage.land({ card: id }, ctx));
+	const solving = await waitCard(id, (card) => card.stage === "working" && card.run === "busy", "the merge");
+	assert.match(solving.progress, /^Approved/);
+	await as(owner, async (ctx) =>
+		(await held(ctx)).write.comment({ card: id, text: "Rename it too", toAgent: true }, ctx),
+	);
+	assert.equal((await waitCard(id, () => true, "the card")).progress, "");
+	sh("touch .git/go");
+	const asks = (card: Card) => card.stage === "review" && card.summary === "Merged" && card.run === "idle";
+	assert.equal((await waitCard(id, asks, "the review")).job, null);
+	assert.equal(sh("git log --format=%s"), "y\nfirst");
+	assert.equal(await openRequests(), 1);
 });

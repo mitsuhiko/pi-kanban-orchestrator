@@ -178,6 +178,9 @@ export function problem(kind: Problem["kind"], text: string): Problem {
 	return { kind, text: text.slice(0, 8_000) };
 }
 
+/** What a card says while its approval waits for a merge conflict to be solved. */
+export const STILL_APPROVED = "Approved. Lands by itself once the merge conflict is solved.";
+
 /** The one state a card shows, the most urgent first. */
 export type Mark =
 	| "failed"

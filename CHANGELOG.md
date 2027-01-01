@@ -1,3 +1,9 @@
+## [0.8.0]
+
+### Added
+
+- An approval lasts through a merge conflict: once the agent has merged, the card lands by itself if the checks pass. Anything else that stops it asks again, and so does writing to its agent, changing its description or stopping it.
+
 ## [0.7.0]
 
 ### Added

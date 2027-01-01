@@ -570,8 +570,8 @@ const BoardKindV4 = BoardKindV3.evolve((e) =>
 		}),
 );
 
-/** A board: one per workspace, held by every session below it. Version 5 closes cards whose work isn't to land. */
-export const BoardKind = BoardKindV4.evolve((e) =>
+/** Version 5, as 0.7.0 shipped it: closes cards whose work isn't to land. Never changed. */
+const BoardKindV5 = BoardKindV4.evolve((e) =>
 	e
 		/**
 		 * Done without landing: research, a prototype. What was committed stays on the card's branch. For people who may
@@ -592,6 +592,29 @@ export const BoardKind = BoardKindV4.evolve((e) =>
 				"answer",
 				"landFor",
 				"close",
+			],
+		}),
+);
+
+/** A board: one per workspace, held by every session below it. Version 6 keeps an approval through a merge conflict. */
+export const BoardKind = BoardKindV5.evolve((e) =>
+	e
+		/** Whether a person's approval still holds, so `ready` lands the card and nobody is to be asked. */
+		.addMethod("approved", obj(one), bool())
+		.changeTick("work", {
+			gives: [
+				"read",
+				"progress",
+				"checkReady",
+				"ready",
+				"block",
+				"finish",
+				"agentLand",
+				"startRun",
+				"answer",
+				"landFor",
+				"close",
+				"approved",
 			],
 		}),
 );

@@ -34,7 +34,18 @@ import type { BoardId, Card, CardFile, CardId, Entry, Job, Problem } from "../co
 import { IMAGE_TYPES } from "../contract.ts";
 import { CardAgent } from "../own.ts";
 import { boardPlugin } from "../plugin.ts";
-import { BOARD, entry, event, isAbandoned, moved, problem, queueOf, takesPlace, unblocked } from "../shared/cards.ts";
+import {
+	BOARD,
+	entry,
+	event,
+	isAbandoned,
+	moved,
+	problem,
+	queueOf,
+	STILL_APPROVED,
+	takesPlace,
+	unblocked,
+} from "../shared/cards.ts";
 import { withNotes } from "../shared/notes.ts";
 import { newsOf, runNews } from "../shared/orchestrator.ts";
 import { assignment, handedBack, REMINDER } from "../shared/prompt.ts";
@@ -362,7 +373,11 @@ class Engine {
 					this.#report(`${job.kind} of card ${row.card}`, error);
 				await this.#change(at, (now) =>
 					now.body.job?.kind === job.kind
-						? { body: { job: null, problem: problem(job.kind, wordsOf(error)) } }
+						? {
+								body: { job: null, problem: problem(job.kind, wordsOf(error)) },
+								// Something else than a conflict: a person looks at it again.
+								inner: { approved: "" },
+							}
 						: undefined,
 				);
 			})
@@ -567,13 +582,22 @@ class Engine {
 					await changeCard(
 						store,
 						at,
-						(now) => ({
-							body: { ...moved(now.body, board.statuses, "working"), job: null, problem: null },
-							inner: { reminded: false },
-							entries: [
-								entry(BOARD, "comment", handedBack(answer.why, ground.place.base, answer.text), "pending"),
-							],
-						}),
+						({ body, inner }) => {
+							// A person's approval lasts through a conflict, not through the same one again: nothing was merged.
+							const from = answer.why === "conflict" ? answer.from : "";
+							const holds = from !== "" && inner.landedBy !== "" && inner.approved !== from;
+							const said = handedBack(answer.why, ground.place.base, answer.text, holds ? inner.landedBy : "");
+							return {
+								body: {
+									...moved(body, board.statuses, "working"),
+									job: null,
+									problem: null,
+									progress: holds ? STILL_APPROVED : "",
+								},
+								inner: { reminded: false, approved: holds ? from : "" },
+								entries: [entry(BOARD, "comment", said, "pending")],
+							};
+						},
 						root,
 					);
 					return;
@@ -601,7 +625,7 @@ class Engine {
 					progress: "",
 					asking: false,
 				},
-				inner: { landedTip: tip, waiting: false },
+				inner: { landedTip: tip, waiting: false, approved: "" },
 				entries: [
 					event(
 						commit === ""
@@ -722,7 +746,7 @@ class Engine {
 			at,
 			() => ({
 				body: { archived: true, job: null, problem: null, worktree: "", branch: "", asking: false, progress: "" },
-				inner: { waiting: false, request: "" },
+				inner: { waiting: false, request: "", approved: "" },
 				entries: [event(`Archived.${left}`)],
 			}),
 			root,
@@ -993,7 +1017,10 @@ class Engine {
 						const who = outcome.answers[0];
 						const by = { kind: "person" as const, person: who!.person, name: who?.name ?? "Someone" };
 						if (answer.land)
-							return { body: { job: newJob("land"), problem: null }, inner: { request: "", landedBy: by.name } };
+							return {
+								body: { job: newJob("land"), problem: null },
+								inner: { request: "", landedBy: by.name, approved: "" },
+							};
 						return {
 							body: { ...moved(now.body, board.statuses, "working"), problem: null },
 							inner: { request: "", reminded: false },

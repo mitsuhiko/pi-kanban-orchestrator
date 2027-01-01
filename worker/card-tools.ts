@@ -296,11 +296,12 @@ export function ready() {
 		name: "ready",
 		description:
 			`Offers your card for review once your work is committed (${FROM}): \`summary\` says what changed and how you tested ` +
-			`it, \`screenshots\` are files that show it. A person lands it or tells you what to change; you hear only the latter. ${OWN}`,
+			`it, \`screenshots\` are files that show it. A person lands it or tells you what to change; you hear only the latter. ` +
+			`A card a person approved before a merge conflict lands without asking again. ${OWN}`,
 		parameters: obj({ ...oneCard, summary: Summary, screenshots: opt(Paths) }),
 		structuredOutputSchema: obj({}),
 		execute: async ({ board: id, card: which, summary, screenshots }, api, context) => {
-			const { files, now, session } = await chord(async (ctx) => {
+			const { files, now, session, approved } = await chord(async (ctx) => {
 				const target = await work(id, ctx);
 				await target.checkReady({ card: which }, ctx);
 				const files: FileId[] = [];
@@ -310,8 +311,17 @@ export function ready() {
 				const worker = ctx.principal;
 				if (now === undefined || worker?.kind !== "worker") throw new Error("That card no longer exists.");
 				await withdrawReviews(worker.session, ctx);
-				return { files, now, session: worker.session };
+				const approved = await target.approved({ card: which }, ctx);
+				return { files, now, session: worker.session, approved };
 			}, context);
+			if (approved) {
+				// Nobody is asked: should the approval have ended just now, the card still waits in review and To do.
+				await chord(
+					async (ctx) => (await work(id, ctx)).ready({ card: which, summary, files, request: null }, ctx),
+					context,
+				);
+				return answered({});
+			}
 			const raised = await raiseAsAgents(
 				Review,
 				{
