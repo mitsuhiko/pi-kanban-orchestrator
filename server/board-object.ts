@@ -520,7 +520,7 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 										asking: false,
 										progress: "",
 									},
-									inner: { waiting: false },
+									inner: { waiting: false, landedTip: "" },
 									entries: [said],
 								};
 							},
@@ -968,7 +968,13 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 					const row = await cardNow(card, ctx);
 					own(row);
 					const state = await committed(row, ctx);
-					if (state !== undefined && state.ahead > 0) no("errorUnlanded");
+					// An agent reads only the error's own words.
+					if (state !== undefined && state.ahead > 0)
+						throw invalid(
+							"args",
+							"kanbanestrator: errorUnlanded: the branch has commits that haven't landed. Offer them with ready, or use finish with keepBranch: true if they shouldn't be merged.",
+							{ message: messages.message("errorUnlanded") },
+						);
 					const said = entry(await author(ctx), "comment", summary);
 					await change(
 						card,
@@ -982,6 +988,53 @@ export function serveBoards(host: FacetHost<PiRoamPrincipal>): void {
 						},
 						ctx,
 					);
+					return null;
+				},
+				close: async ({ card, summary }, ctx) => {
+					const row = await cardNow(card, ctx);
+					const { session } = row.body;
+					const mine = caller.kind === "agent" && caller.session === session;
+					if (caller.kind === "person" ? !manages : !mine) await leads(ctx);
+					// Its own agent knows what belongs on the branch; for anyone else what lies around is saved there.
+					if (mine) await committed(row, ctx);
+					const by = await author(ctx);
+					const { statuses } = await boardNow(ctx);
+					const check = (body: Card) => {
+						if (body.stage !== "working" && body.stage !== "review") no("errorStage");
+						if (body.job !== null && body.job.kind !== "pr") no("errorBusy");
+						if (caller.kind === "agent" && !mine && body.run === "busy") no("errorBusy");
+					};
+					check(row.body);
+					await change(
+						card,
+						({ body }) => {
+							check(body);
+							return {
+								body: {
+									...moved(body, statuses, "done"),
+									...(summary === undefined ? {} : { summary }),
+									landed: null,
+									job: newJob("cleanup"),
+									problem: null,
+									asking: false,
+									progress: "",
+								},
+								inner: { waiting: false, landedTip: "" },
+								entries: [
+									...(summary === undefined ? [] : [entry(by, "comment", summary)]),
+									event("Closed without landing.", by),
+								],
+							};
+						},
+						ctx,
+					);
+					if (session === null || mine) return null;
+					await runtime.value.host.root(async (root) => {
+						if (row.body.run === "busy")
+							await (await root.get(SessionControl, { session })).stop({}, root).catch(() => undefined);
+						// Nobody needs to answer it any more.
+						await (await root.get(CardAgent, { session })).dropQuestions({}, root).catch(() => null);
+					}, ctx);
 					return null;
 				},
 				agentLand: async ({ card, summary }, ctx) => {

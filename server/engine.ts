@@ -637,13 +637,16 @@ class Engine {
 			// Nobody needs to answer it any more.
 			await (await root.get(CardAgent, { session })).dropQuestions({}, root).catch(() => null);
 		}
+		// Closed without landing, its work is kept as well, and the card goes on naming the branch.
+		const closed = !abandoned && row.body.landed === null && row.inner.landedTip === "";
+		const keeps = abandoned || closed;
 		let left = "";
 		await this.#idle(row.body.session, store, at, root);
 		const ground = await this.#ground(row, board, root);
 		if (ground !== undefined) {
 			const { run, repo, place } = ground;
 			const state = await workState(run, repo, place, row.inner.landedTip);
-			if (state.dirty.length > 0 && !abandoned)
+			if (state.dirty.length > 0 && !keeps)
 				throw new GitProblem(`The worktree still has changes that didn't land:\n${state.dirty.join("\n")}`);
 			if (state.exists && row.body.job?.work !== "discard") {
 				const precious = await preciousIgnored(run, repo, place);
@@ -655,7 +658,7 @@ class Engine {
 			await this.#step(store, at, "removing", root);
 			if (row.body.session !== null && board.location !== null)
 				await this.#moveSession(row.body.session, place.path, board.location, root);
-			if (abandoned) {
+			if (keeps) {
 				// Work given up isn't work thrown away: it stays on its branch, and going on with the card finds it there.
 				const work = state.dirty.length > 0 || state.ahead > 0;
 				if (state.dirty.length > 0) await saveWork(run, place);
@@ -669,7 +672,12 @@ class Engine {
 			store,
 			at,
 			() => ({
-				body: { job: null, problem: null, branch: "", worktree: "" },
+				body: {
+					job: null,
+					problem: null,
+					worktree: "",
+					...(closed && left !== "" ? {} : { branch: "" }),
+				},
 				entries: left === "" ? [] : [event(left)],
 			}),
 			root,
@@ -700,7 +708,8 @@ class Engine {
 			}
 			await this.#step(store, at, "removing", root);
 			if (work === "keep" && state.dirty.length > 0) await saveWork(run, place);
-			if (session !== null && board.location !== null)
+			// A closed card's session left the worktree when that went.
+			if (session !== null && place.path !== "" && board.location !== null)
 				await this.#moveSession(session, place.path, board.location, root);
 			const keepBranch = work === "keep";
 			await removeWorktree(run, repo, place, { tip: state.tip, force: work === "discard", keepBranch });

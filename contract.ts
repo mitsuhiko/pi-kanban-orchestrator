@@ -514,8 +514,8 @@ const BoardKindV3 = BoardKindV2.evolve((e) =>
 		}),
 );
 
-/** A board: one per workspace, held by every session below it. Version 4 shows what cards changed. */
-export const BoardKind = BoardKindV3.evolve((e) =>
+/** Version 4, as 0.4.0 shipped it: shows what cards changed. Never changed. */
+const BoardKindV4 = BoardKindV3.evolve((e) =>
 	e
 		.addState("changes", arr(ChangeCount))
 		/** Comments on lines the caller may see: sent ones, agents', and their own. */
@@ -566,6 +566,32 @@ export const BoardKind = BoardKindV3.evolve((e) =>
 				"stopRun",
 				"note",
 				"removeNote",
+			],
+		}),
+);
+
+/** A board: one per workspace, held by every session below it. Version 5 closes cards whose work isn't to land. */
+export const BoardKind = BoardKindV4.evolve((e) =>
+	e
+		/**
+		 * Done without landing: research, a prototype. What was committed stays on the card's branch. For people who may
+		 * land, the card's own agent and the orchestrator.
+		 */
+		.addMethod("close", obj({ ...one, summary: opt(Text) }), nul())
+		.changeTick("manage", { gives: ["read", "land", "archive", "setResponsible", "close"] })
+		.changeTick("work", {
+			gives: [
+				"read",
+				"progress",
+				"checkReady",
+				"ready",
+				"block",
+				"finish",
+				"agentLand",
+				"startRun",
+				"answer",
+				"landFor",
+				"close",
 			],
 		}),
 );

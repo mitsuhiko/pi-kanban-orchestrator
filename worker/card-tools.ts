@@ -352,11 +352,14 @@ export function block() {
 export function finish() {
 	return defineTool({
 		name: "finish",
-		description: `Your card is done and there is nothing to land: research, a question answered (${FROM}). \`summary\` is the result. ${OWN}`,
-		parameters: obj({ ...oneCard, summary: Summary }),
+		description: `Your card is done and there is nothing to land: research, a question answered (${FROM}). \`summary\` is the result. \`keepBranch\`: you committed something that shouldn't be merged (notes, a prototype); it stays on your branch, which the card names. A change the card asked for goes through ready instead. ${OWN}`,
+		parameters: obj({ ...oneCard, summary: Summary, keepBranch: opt(bool()) }),
 		structuredOutputSchema: obj({}),
-		execute: async ({ board: id, card: which, summary }, _api, context) => {
-			await chord(async (ctx) => (await work(id, ctx)).finish({ card: which, summary }, ctx), context);
+		execute: async ({ board: id, card: which, summary, keepBranch }, _api, context) => {
+			await chord(async (ctx) => {
+				const target = await work(id, ctx);
+				await (keepBranch === true ? target.close : target.finish)({ card: which, summary }, ctx);
+			}, context);
 			return answered({});
 		},
 	});

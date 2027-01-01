@@ -37,6 +37,17 @@ export async function worktreeRange(run: Run, path: string, base: string): Promi
 	return { from, to: answer.out.trim().split("\n").at(-1) ?? "" };
 }
 
+/** What the branch of a card closed without landing holds. */
+export async function branchRange(
+	run: Run,
+	repo: Repo,
+	branch: string,
+	base: string,
+): Promise<{ from: string; to: string }> {
+	const to = (await git(run, repo.top, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`])).trim();
+	return { from: (await git(run, repo.top, ["merge-base", base, to])).trim(), to };
+}
+
 /** What commit `commit` brought, for a card that landed before its range was kept. */
 export async function commitRange(run: Run, repo: Repo, commit: string): Promise<{ from: string; to: string }> {
 	return { from: (await git(run, repo.top, ["rev-parse", "--verify", `${commit}^1`])).trim(), to: commit };

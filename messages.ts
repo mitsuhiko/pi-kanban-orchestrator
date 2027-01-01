@@ -79,6 +79,10 @@ export const messages = boardPlugin.messages({
 		abandon: "Abandon",
 		abandoned: "Abandoned",
 		abandonedMore: "People gave this card up. Cards that wait for it still wait.",
+		closeCard: "Close without landing",
+		closeSure: "Close without landing?",
+		closeText:
+			"The card is done and nothing is merged. Its work stays on its branch, and cards that wait for it can start.",
 		takeUp: "Take it up again",
 		dropToAbandon: "Drop to abandon",
 		dropToLand: "Drop to land",
@@ -286,7 +290,8 @@ export const messages = boardPlugin.messages({
 		errorSentBack: "This card was sent back three times. Leave it to a person now.",
 		errorPersonsCard: "A person works on that card themselves.",
 		errorDirty: (files: string) => `The worktree has changes that aren't committed:\n${files}`,
-		errorUnlanded: "The branch has commits that haven't landed. Use ready to offer them.",
+		errorUnlanded:
+			"The branch has commits that haven't landed. Use ready to offer them, or finish with keepBranch if they shouldn't be merged.",
 		errorFile: "That file doesn't exist.",
 		errorFileSize: "A file can be at most 100 MB.",
 		errorUpload: "The upload was interrupted. Try again.",

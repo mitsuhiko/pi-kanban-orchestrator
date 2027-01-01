@@ -26,7 +26,7 @@ import { ago, shownOf, useT } from "../card-state.ts";
 import { Composer, useDraft } from "../parts/composer.tsx";
 import { FileList } from "../parts/pictures.tsx";
 import { Wide } from "../slots.ts";
-import { byIdOf, CardMenu, isFull, type Run } from "./actions.tsx";
+import { byIdOf, CardMenu, isFull, mayClose, type Run } from "./actions.tsx";
 import { ChangeLink, useUnsent } from "./change-link.tsx";
 
 export type PanelProps = {
@@ -273,6 +273,19 @@ function Needs({ held, card, detail, run }: { held: BoardHeld; card: Card; detai
 							<Button data-changes="" hierarchy="secondary" onClick={() => setAsking(true)}>
 								{t("requestChanges")}
 							</Button>
+						)}
+						{manage === undefined || !mayClose(card) ? null : (
+							<ConfirmPopover
+								act={t("closeCard")}
+								onConfirm={async (ctx) => void (await manage.close({ card: card.id }, ctx))}
+								text={t("closeText")}
+								title={t("closeSure")}
+								trigger={
+									<Button data-close="" hierarchy="tertiary">
+										{t("closeCard")}
+									</Button>
+								}
+							/>
 						)}
 					</div>
 				)}

@@ -46,7 +46,12 @@ someone. Cards move by their menu, and in the changes a tap on a line comments o
 | Backlog | Nothing exists yet but the card |
 | Working | It has a branch, a worktree and a session; a person's own card has none of them |
 | Review | The agent offers its work |
-| Done | Landed. The worktree and branch are gone, the session moved to the project folder |
+| Done | Landed, or closed without landing. The worktree is gone, the session moved to the project folder |
+
+**Close without landing** is for cards whose result is an answer and not a change: research, a prototype. Pick it on a card
+in review or in its menu. The card is done, nothing is merged, and cards that wait for it can start. Its work stays on its
+branch, which the card names, and its changes can still be read. Archive the card to throw the branch away. Its own agent
+can do the same with `finish` and `keepBranch`, the orchestrator with `close-card`.
 
 **Abandoned**, the last column, is for cards you give up. Drop one there or pick **Abandon** in its menu: its agent stops, the
 worktree goes, and unfinished work stays on the card's branch. A card that waits for it still waits. **Take it up again** puts
@@ -75,7 +80,7 @@ counts. A folder outside the project (`../name`) avoids it.
 `mitsuhiko__kanbanestrator__board`, for every session at or below a place with a board:
 
 - `make`, `cards`, `card`, `create`, `edit`, `start`, `comment`, `attach`, `attachment`
-- in the board's orchestrator: `run`, `send-back`, `note` (a comment on lines), `answer`, and `land-card` where the board allows it
+- in the board's orchestrator: `run`, `send-back`, `note` (a comment on lines), `answer`, `close-card`, and `land-card` where the board allows it
 - on the card a session belongs to: `progress`, `ready`, `block`, `finish`, and `land` where the board allows it
 
 ## Who may do what
@@ -84,7 +89,7 @@ counts. A folder outside the project (`../name`) avoids it.
 | --- | --- |
 | Viewer | read cards, threads and files |
 | Participant | make and change cards, comment, start, request changes |
-| Editor | land, archive, change settings |
+| Editor | land, close without landing, abandon, archive, change settings |
 
 Agents can't change settings, archive cards or discard work.
 

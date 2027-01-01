@@ -22,7 +22,7 @@ import { AT_ONCE, type BoardId, BoardKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 /** The last commit of each version as people ran it. */
-const OLD = { "0.1.0": "5b68ea4", "0.2.0": "8908409", "0.3.0": "ff115ca" };
+const OLD = { "0.1.0": "5b68ea4", "0.2.0": "8908409", "0.3.0": "ff115ca", "0.6.2": "5438955" };
 
 for (const [version, commit] of Object.entries(OLD))
 	it(`keeps a ${version} board and its cards`, () => upgrades(commit));

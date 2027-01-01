@@ -1363,7 +1363,7 @@ textarea.title:focus {
 	list-style: none;
 }
 
-.thread li {
+.thread > li {
 	display: flex;
 	flex-direction: column;
 	gap: 0.25rem;
@@ -1381,7 +1381,7 @@ textarea.title:focus {
 	color: var(--semantic-color-text-secondary);
 }
 
-.thread li[data-kind="event"] {
+.thread > li[data-kind="event"] {
 	flex-direction: row;
 	flex-wrap: wrap;
 	gap: 0.5rem;
@@ -1389,14 +1389,14 @@ textarea.title:focus {
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.thread li[data-kind="event"] p {
+.thread > li[data-kind="event"] p {
 	order: -1;
 	margin: 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 
-.thread li[data-kind="event"] b {
+.thread > li[data-kind="event"] b {
 	display: none;
 }
 

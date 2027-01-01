@@ -4,7 +4,7 @@ import type { Context, Reference } from "@earendil-works/pi-roam/v1";
 import type { Things } from "@earendil-works/pi-roam/v1/server";
 import type { MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import type { CardId, ChangeCount, Diff, FileTexts } from "../contract.ts";
-import { commitRange, filesBetween, textsOf, worktreeRange } from "./diff.ts";
+import { branchRange, commitRange, filesBetween, textsOf, worktreeRange } from "./diff.ts";
 import { repoOf } from "./git.ts";
 import { runOn } from "./machine.ts";
 import type { Store, StoredBoard, StoredCard } from "./store.ts";
@@ -45,17 +45,20 @@ export async function readChanges(
 	const run = await runOn(things, keep, at.workspace, at.location.machine, ctx);
 	const repo = await repoOf(run, at.location.folder);
 	if (repo === undefined) return undefined;
+	// Closed without landing: the worktree is gone, the branch is not.
+	const closed = landed === null && body.worktree === "";
 	let range: { from: string; to: string };
 	if (landed === null) {
 		const base = at.config.publish === "local" ? "refs/heads" : "refs/remotes/origin";
-		range = await worktreeRange(run, body.worktree, `${base}/${inner.base}`);
+		const from = `${base}/${inner.base}`;
+		range = closed ? await branchRange(run, repo, body.branch, from) : await worktreeRange(run, body.worktree, from);
 	} else {
 		// Kept as it landed; a card of an older version has only its commit.
 		const known = await store.changesOf({ board, card }, ctx);
 		range = known?.to === landed.commit ? known : await commitRange(run, repo, landed.commit);
 	}
 	const diff: Diff = {
-		...(await filesBetween(run, landed === null ? body.worktree : repo.top, range.from, range.to)),
+		...(await filesBetween(run, landed === null && !closed ? body.worktree : repo.top, range.from, range.to)),
 		landed: landed !== null,
 	};
 	const key = keyOf(card, diff.from, diff.to);

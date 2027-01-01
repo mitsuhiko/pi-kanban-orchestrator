@@ -1,3 +1,14 @@
+## [0.7.0]
+
+### Added
+
+- Close without landing: a card whose result is an answer (research, a prototype) is done without merging anything. Its work stays on its branch. People who may land find it on a card in review and in its menu; a card's agent uses `finish` with `keepBranch`, the orchestrator `close-card`.
+
+### Fixed
+
+- Abandoning a card whose pull request was open deleted its local branch.
+- Lists in a card's thread fell apart.
+
 ## [0.6.2]
 
 ### Changed

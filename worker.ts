@@ -26,7 +26,7 @@ import {
 	ready,
 	start,
 } from "./worker/card-tools.ts";
-import { answer, landFor, note, run, sendBack } from "./worker/orchestrator-tools.ts";
+import { answer, closeCard, landFor, note, run, sendBack } from "./worker/orchestrator-tools.ts";
 
 export default defineFacet((host, self) => {
 	serveCardAgent(host);
@@ -95,6 +95,7 @@ export default defineFacet((host, self) => {
 			sendBack(),
 			answer(),
 			landFor(),
+			closeCard(),
 			note(),
 		],
 	});

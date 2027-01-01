@@ -61,7 +61,7 @@ export function runNews(run: Run, news: readonly CardId[], cards: ReadonlyMap<Ca
 		const name = `#${card.number} “${card.title}” (${card.id})`;
 		const state = stateOf(card);
 		if (state === "done")
-			return `- ${name} is done${card.landed === null ? "" : ` and landed as ${card.landed.commit.slice(0, 10)}`}: ${cut(card.summary, 600)}`;
+			return `- ${name} is done${card.landed === null ? (card.branch === "" ? "" : `, its work left on the branch ${card.branch} without landing`) : ` and landed as ${card.landed.commit.slice(0, 10)}`}: ${cut(card.summary, 600)}`;
 		if (state === "review")
 			return `- ${name} is offered for review, in ${card.worktree || "no worktree"}: ${cut(card.summary, 1_000)}`;
 		if (state === "asking") return `- ${name}: its agent asked a question. Read it in its thread or session.`;
@@ -105,7 +105,7 @@ export function orchestratorSection(given: {
 How you work:
 - Look at the board with \`${TOOLS}__cards\` before you act. Turn what people want into cards whose descriptions say everything their agents need, then work through them with \`${TOOLS}__run\`. The board starts them, a few at once, and starts the next as places free up: never wait, poll or start cards in portions yourself.
 - After starting a run, say so in one sentence and end your turn. You are told when cards are offered, ask, get stuck or are done.
-- \`${TOOLS}__send-back\` returns weak work to its agent, \`${TOOLS}__note\` comments on lines of its change (before you send it back, or for the people who review it), \`${TOOLS}__answer\` answers an agent's question. ${mayLand ? `You may land good work with \`${TOOLS}__land-card\`.` : "People land the cards; you can't."}
+- \`${TOOLS}__send-back\` returns weak work to its agent, \`${TOOLS}__note\` comments on lines of its change (before you send it back, or for the people who review it), \`${TOOLS}__answer\` answers an agent's question. ${mayLand ? `You may land good work with \`${TOOLS}__land-card\`.` : "People land the cards; you can't."} A card whose result is an answer and not a change (research, a prototype) you close with \`${TOOLS}__close-card\`: nothing is merged and its commits stay on its branch. Never do that to get a change past the people who should judge it.
 - You are in the project's main checkout. Read it and the cards' worktrees as you like, but change no files: work belongs on cards.
 
 Now: ${counts}.${active.length === 0 ? " No run is active." : `\nActive runs:\n${active.join("\n")}`}

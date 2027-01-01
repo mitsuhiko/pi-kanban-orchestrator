@@ -789,3 +789,22 @@ await tools.bash({ command: "sleep 100" }); return 1;`);
 	await browser.reload();
 	await browser.wait('document.querySelectorAll("[data-run]").length === 7');
 });
+
+it("closes a card without landing, from its review", { timeout: 45_000 }, async () => {
+	const { browser } = page;
+	await makeBoard();
+	await create([SEED[0]!]);
+	await waitCards((cards) => cards.some((card) => card.stage === "review" && card.run === "idle"), "a review");
+	await page.open(boardAddress());
+	await browser.click("[data-card]");
+	await browser.click("[data-panel] [data-close]");
+	await browser.wait(has("Its work stays on its branch"));
+	await shot("close-sure");
+	await browser.click('[role="dialog"] button:last-of-type');
+	await waitCards((cards) => cards.some((card) => card.stage === "done" && card.job === null), "the end");
+	await browser.wait('document.querySelector("[data-panel]").innerText.includes("Closed without landing.")');
+	await shot("closed");
+	// What it found can still be read.
+	await browser.click("[data-panel] [data-changes-link]");
+	await browser.wait('document.querySelector("[data-changes-page] diffs-container") !== null');
+});

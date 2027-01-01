@@ -33,6 +33,16 @@ export function mayMove(card: Card, to: Status, held: BoardHeld): boolean {
 	}
 }
 
+/** Whether a card may be closed without landing: it has work that could land. */
+export function mayClose(card: Card): boolean {
+	return (
+		!card.archived &&
+		card.branch !== "" &&
+		(card.stage === "working" || card.stage === "review") &&
+		(card.job === null || card.job.kind === "pr")
+	);
+}
+
 /** Whether every place of the board is taken: a card started now is queued. */
 export function isFull(held: BoardHeld): boolean {
 	const byId = byIdOf(held);
@@ -119,6 +129,7 @@ export function CardMenu({
 		void navigator.clipboard?.writeText(new URL(href, location.href).href);
 	});
 	if (manage !== undefined) {
+		if (mayClose(card)) add("close", t("closeCard"), () => run((ctx) => manage.close({ card: card.id }, ctx)));
 		if (!card.archived)
 			add("mine", t("takeOver"), () => run((ctx) => manage.setResponsible({ card: card.id, mine: true }, ctx)));
 		if (card.archived)

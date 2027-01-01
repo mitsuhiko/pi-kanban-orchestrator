@@ -636,3 +636,105 @@ it("abandons a card: its agent stops, its work stays on its branch, and taking i
 	assert.notEqual(again.session, working.session);
 	assert.ok(existsSync(join(again.worktree, "half.txt")));
 });
+
+it("closes research without landing: done, nothing merged, its work on its branch", async () => {
+	await script([
+		turn(`await tools.bash({ command: "echo " + mine.title + " > notes.md; git add . && git commit -qm notes" });
+if (mine.title === "Own") {
+	let refused = "";
+	try { await ${NS}finish({ board, card: mine.id, summary: "Use A" }); } catch (error) { refused = String(error); }
+	await ${NS}finish({ board, card: mine.id, summary: "Use A. " + refused, keepBranch: true });
+} else if (mine.title === "Next") await ${NS}finish({ board, card: mine.id, summary: "Next", keepBranch: true });
+else await ${NS}ready({ board, card: mine.id, summary: "Use B" });
+return 1;`),
+		"Hm.",
+	]);
+	const [own, other, next] = await as(owner, async (ctx) =>
+		(await held(ctx)).write.create(
+			{
+				cards: [
+					plain("Own", { begin: "now" }),
+					plain("Other", { begin: "now" }),
+					plain("Next", { blockedBy: ["#2"], begin: "when-unblocked" }),
+				],
+			},
+			ctx,
+		),
+	);
+	const closed = (card: Card) => card.stage === "done" && card.job === null;
+	// By its own agent, which is told of the way when it tries the other one.
+	const mine = await waitCard(own!, closed, "the agent's own");
+	assert.match(mine.summary, /^Use A\. .*keepBranch/s);
+	assert.deepEqual([mine.status, mine.landed, mine.worktree, mine.problem], ["done", null, "", null]);
+	assert.equal(sh(`git show ${mine.branch}:notes.md`), "Own");
+	// By a person who may land; something left lying around is saved with it.
+	const offered = await waitCard(other!, (card) => card.stage === "review" && card.run === "idle", "the offer");
+	sh("echo more > more.txt", offered.worktree);
+	const bob = await person(t, { name: "Bob", in: [project], role: "participant" }, context);
+	await as(bob, async (ctx) => assert.equal((await held(ctx)).manage, undefined));
+	await as(owner, async (ctx) => (await held(ctx)).manage.close({ card: other! }, ctx));
+	const theirs = await waitCard(other!, closed, "the person's");
+	assert.ok(!existsSync(offered.worktree));
+	assert.equal(theirs.branch, offered.branch);
+	assert.equal(theirs.summary, "Use B");
+	assert.equal(sh(`git show ${theirs.branch}:more.txt`), "more");
+	assert.equal(sh("git log --oneline main | wc -l"), "1", "nothing merged");
+	// Unlike a card given up, it is done: what waited for it starts.
+	await waitCard(next!, closed, "what waited");
+	await as(owner, async (ctx) => {
+		const { read, manage } = await held(ctx);
+		const { entries } = await read.card({ card: other! }, ctx);
+		assert.deepEqual(
+			entries.slice(-2).map((entry) => entry.text),
+			["Closed without landing.", `Its work is on the branch ${theirs.branch}.`],
+		);
+		const diff = await read.diff({ card: other! }, ctx);
+		assert.deepEqual(diff.files.map((file) => file.path).sort(), ["more.txt", "notes.md"]);
+		await assert.rejects(manage.close({ card: other! }, ctx), /errorStage/);
+		// Archiving it asks about the branch, and can throw it away.
+		await manage.archive({ card: other!, archived: true }, ctx);
+		await waitCard(other!, (card) => card.problem?.kind === "archive", "the question");
+		await manage.archive({ card: other!, archived: true, work: "discard" }, ctx);
+	});
+	await waitCard(other!, (card) => card.archived, "the archive");
+	assert.equal(sh(`git branch --list ${theirs.branch}`), "");
+});
+
+it("lets the orchestrator close a card in review, and no other agent", async () => {
+	await script([
+		turn(`if (mine !== undefined) {
+	await tools.bash({ command: "echo x > notes.md; git add . && git commit -qm notes" });
+	await ${NS}ready({ board, card: mine.id, summary: "Found it" });
+} else for (const card of all) if (card.stage === "review") await ${NS}close_card({ board, card: card.id });
+return 1;`),
+		"Hm.",
+	]);
+	const cards = await as(owner, async (ctx) =>
+		(await held(ctx)).write.create({ cards: [plain("A", { begin: "now" }), plain("B", { begin: "now" })] }, ctx),
+	);
+	const review = (card: Card) => card.stage === "review" && card.run === "idle";
+	const [first] = await Promise.all(cards.map((id) => waitCard(id, review, "the offer")));
+	await assert.rejects(
+		async () =>
+			(await t.client({ kind: "worker", session: first!.session! }, context)).root(async (ctx) => {
+				const ref = await ctx.get(BoardKind.contract, { workspace: first!.session!, thing: board });
+				await withTicks(ref, "work")!.close({ card: cards[1]! }, ctx);
+			}, context),
+		/orchestrator/,
+	);
+	await as(owner, async (ctx) => (await held(ctx)).write.tell({ id: "one", text: "Close them" }, ctx));
+	for (const id of cards) {
+		const card = await waitCard(id, (now) => now.stage === "done" && now.job === null, "the end");
+		assert.deepEqual([card.landed, card.summary], [null, "Found it"]);
+		assert.equal(sh(`git show ${card.branch}:notes.md`), "x");
+	}
+	// Nobody is asked about them any more: closing a review takes a moment.
+	await as(owner, async (ctx) => {
+		const inbox = await ctx.get(RequestInbox, {});
+		for (let left = 1, tries = 0; left > 0; tries++) {
+			left = (await inbox.actionablePage({ limit: 10 }, ctx)).rows.length;
+			assert.ok(tries < 100, "no requests");
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+	});
+});

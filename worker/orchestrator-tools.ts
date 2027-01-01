@@ -94,3 +94,23 @@ export function landFor() {
 		},
 	});
 }
+
+export function closeCard() {
+	return defineTool({
+		name: "close-card",
+		description:
+			`Closes a card that isn't to land, in review or with its agent stopped (${FROM}; ${CARD_FROM}): research, a ` +
+			"prototype. It counts as done, nothing is merged and its commits stay on its branch. `summary`: the result, if the " +
+			`card's own summary doesn't say it. ${LEADS}`,
+		parameters: obj({ ...oneCard, summary: opt(str({ min: 1, max: 20_000 })) }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ board: id, card: which, summary }, _api, context) => {
+			await chord(
+				async (ctx) =>
+					(await work(id, ctx)).close({ card: which, ...(summary === undefined ? {} : { summary }) }, ctx),
+				context,
+			);
+			return answered({});
+		},
+	});
+}
