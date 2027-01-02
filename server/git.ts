@@ -392,27 +392,51 @@ export async function pullRequestState(
  * or caches; a copy of the project's own is none.
  */
 export async function preciousIgnored(run: Run, repo: Repo, place: Place): Promise<string[]> {
-	const out = await git(run, place.path, [
-		"status",
-		"--porcelain",
-		"--ignored=traditional",
-		"--untracked-files=normal",
+	// Keep the decision to discard ignored data at the same authorization boundary as the parent.
+	const modules = await paths(run, place.path, [
+		"submodule",
+		"--quiet",
+		"foreach",
+		"--recursive",
+		'printf "%s\\000" "$displaypath"',
 	]);
-	if (out.code !== 0) return [];
-	const found = out.out
-		.split("\n")
-		.filter((line) => line.startsWith("!! "))
-		.map((line) => line.slice(3))
-		.filter((path) => PRECIOUS.test(path.replace(/\/$/, "").split("/").at(-1) ?? ""));
 	const own: string[] = [];
-	for (const path of found) {
-		const same = await run(["cmp", "-s", `${repo.top}/${path}`, `${place.path}/${path}`], {
-			cwd: place.path,
-			timeout: 60,
-		});
-		if (same.code !== 0) own.push(path);
+	for (const prefix of ["", ...modules.map((path) => `${path}/`)]) {
+		const ignored = await paths(run, `${place.path}/${prefix}`, [
+			"ls-files",
+			"--others",
+			"--ignored",
+			"--exclude-standard",
+			"-z",
+			"--",
+			"*.env*",
+			"*.sqlite",
+			"*.sqlite3",
+			"*.db",
+			"*.pem",
+			"*.key",
+		]);
+		for (const file of ignored) {
+			if (!PRECIOUS.test(file.split("/").at(-1) ?? "")) continue;
+			const path = `${prefix}${file}`;
+			const same = await run(["cmp", "-s", `${repo.top}/${path}`, `${place.path}/${path}`], {
+				cwd: place.path,
+				timeout: 60,
+			});
+			if (same.code !== 0) own.push(path);
+		}
 	}
 	return own;
+}
+
+/** A failed or truncated listing must not be mistaken for permission to remove files. */
+async function paths(run: Run, cwd: string, args: string[]): Promise<string[]> {
+	const keep = 1024 * 1024;
+	const result = await run(["git", ...args], { cwd, timeout: GIT_TIMEOUT, keep });
+	if (result.code !== 0) throw new GitProblem(words(result, `Cannot inspect ${cwd}`));
+	if (result.out.length >= keep || (result.out && !result.out.endsWith("\0")))
+		throw new GitProblem(`Incomplete file listing in ${cwd}`);
+	return result.out.split("\0").filter(Boolean);
 }
 
 /** Settings and databases: what people edit by hand or fill with data. */
@@ -430,14 +454,56 @@ export async function removeWorktree(
 ): Promise<void> {
 	await must(run, repo.top, ["worktree", "prune"]);
 	const there = (await worktrees(run, repo)).find((each) => each.branch === place.branch || each.path === place.path);
-	if (there !== undefined)
-		await must(run, repo.top, ["worktree", "remove", ...(options.force ? ["--force"] : []), there.path]);
+	if (there !== undefined) {
+		const removed = await git(run, repo.top, [
+			"worktree",
+			"remove",
+			...(options.force ? ["--force"] : []),
+			there.path,
+		]);
+		if (removed.code !== 0) {
+			// Git refuses even clean populated submodules. Recheck what --force would otherwise skip.
+			if (
+				options.force ||
+				there.branch !== place.branch ||
+				there.path !== place.path ||
+				!(await cleanSubmodules(run, there.path))
+			)
+				throw new GitProblem(words(removed, "git worktree remove failed"));
+			await must(run, repo.top, ["worktree", "remove", "--force", there.path]);
+		}
+	}
 	if (options.keepBranch) return;
 	const tip = await commitOf(run, repo.top, `refs/heads/${place.branch}`);
 	if (tip === undefined) return;
 	if (!options.force && tip !== options.tip)
 		throw new GitProblem(`The branch ${place.branch} has commits that haven't landed.`);
 	await must(run, repo.top, ["branch", "--quiet", "-D", place.branch]);
+}
+
+/** Only populated submodules need the workaround. Their private Git directories go away too. */
+async function cleanSubmodules(run: Run, cwd: string): Promise<boolean> {
+	const populated = await must(run, cwd, [
+		"submodule",
+		"--quiet",
+		"foreach",
+		"--recursive",
+		`local_commits=$(git rev-list -1 HEAD --all --reflog --not --remotes) || exit 1
+		if test -n "$local_commits"; then
+			echo "Submodule $displaypath has local commits or stashes" >&2
+			exit 1
+		fi
+		echo populated`,
+	]);
+	if (!populated) return false;
+	const dirty = await must(run, cwd, [
+		"status",
+		"--porcelain",
+		"--untracked-files=normal",
+		"--ignore-submodules=none",
+	]);
+	if (dirty) throw new GitProblem(`Uncommitted changes in ${cwd}:\n${dirty}`);
+	return true;
 }
 
 /** Commits everything in the worktree, so keeping the branch keeps the work. */

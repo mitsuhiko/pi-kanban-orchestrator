@@ -188,6 +188,73 @@ describe("landing", () => {
 	});
 });
 
+describe("worktrees with initialized submodules", () => {
+	async function checkout() {
+		await sh(root, "git clone -q project lib");
+		await sh(top, "git -c protocol.file.allow=always submodule add -q ../lib lib && git commit -qm lib");
+		const place = await started("x");
+		await sh(place.path, "git -c protocol.file.allow=always submodule update -q --init");
+		return place;
+	}
+
+	it("removes the clean checkout after landing without touching the project's submodule", async () => {
+		const place = await checkout();
+		await sh(place.path, "echo b > b && git add b && git commit -qm b");
+		const answer = await land(run, repo, place, OPTIONS);
+		assert.equal(answer.kind, "landed");
+		if (answer.kind !== "landed") return;
+		await removeWorktree(run, repo, place, { tip: answer.tip });
+		assert.ok(!existsSync(place.path));
+		assert.equal(await sh(top, "git branch --list card/x"), "");
+		assert.equal(await readFile(join(top, "lib/a"), "utf8"), "one\n");
+	});
+
+	it("reports ignored submodule data until the project has identical copies", async () => {
+		const place = await checkout();
+		await sh(place.path, "echo secret > lib/.env");
+		await sh(top, "echo different > lib/.env");
+		assert.deepEqual(await preciousIgnored(run, repo, place), ["lib/.env"]);
+		await sh(top, "echo secret > lib/.env");
+		assert.deepEqual(await preciousIgnored(run, repo, place), []);
+		await removeWorktree(run, repo, place, { tip: await sh(place.path, "git rev-parse HEAD") });
+		assert.ok(!existsSync(place.path));
+		assert.equal(await readFile(join(top, "lib/.env"), "utf8"), "secret\n");
+	});
+
+	it("reports ignored databases and keys under nested submodules with project-relative paths", async () => {
+		await sh(root, "git clone -q project leaf && git clone -q project outer");
+		await sh(
+			join(root, "outer"),
+			"git -c protocol.file.allow=always submodule add -q ../leaf 'inner lib' && git commit -qm nested",
+		);
+		await sh(top, "git -c protocol.file.allow=always submodule add -q ../outer outer && git commit -qm outer");
+		const place = await started("nested");
+		await sh(place.path, "git -c protocol.file.allow=always submodule update -q --init --recursive");
+		const inner = join(place.path, "outer/inner lib");
+		await sh(
+			inner,
+			'echo private/ >> "$(git rev-parse --git-path info/exclude)" && mkdir private && touch private/data.db private/id.key',
+		);
+		assert.deepEqual(await preciousIgnored(run, repo, place), [
+			"outer/inner lib/private/data.db",
+			"outer/inner lib/private/id.key",
+		]);
+	});
+
+	it("keeps parent edits, ignored submodule changes and local submodule commits", async () => {
+		const place = await checkout();
+		const tip = await sh(place.path, "git rev-parse HEAD");
+		const remove = () => removeWorktree(run, repo, place, { tip });
+		await sh(place.path, "echo mine > new");
+		await assert.rejects(remove(), /new/);
+		await sh(place.path, "rm new && git config submodule.lib.ignore all && echo mine >> lib/a");
+		await assert.rejects(remove(), /lib/);
+		await sh(join(place.path, "lib"), "git commit -qam mine && git switch -q --detach HEAD^");
+		await assert.rejects(remove(), /local commits/);
+		assert.ok(existsSync(place.path));
+	});
+});
+
 describe("unlanded work", () => {
 	it("is never removed without force", async () => {
 		const place = await started("x");
